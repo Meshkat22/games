@@ -1,139 +1,150 @@
 # Meshkat's Gaming World
 
-A full-stack browser gaming platform: 14 playable games on one shared shell, with accounts,
-friends, groups, chat, notifications and global leaderboards, backed by Supabase (Postgres +
-Auth + Realtime) and served as plain static files.
+A browser gaming platform: fourteen playable games behind one shared shell, with accounts,
+friends, groups, chat, notifications and global leaderboards. The front end is a set of plain
+static files; the state, identity and social features live in Supabase.
 
-**Live:** https://meshkats-games.traesite.cn
-
-No build step, no framework, no bundler. Every game is a single HTML file that pulls in three
-small shared modules (`config.js`, `cloud.js`, `hive.js`).
+**Play:** https://meshkat22.github.io/games/
 
 ---
+
+## What's in it
+
+- **14 games** — three WebGL titles built on Three.js, eleven 2D Canvas titles, all original code
+  with procedurally drawn art. No image, sprite, font or audio assets anywhere in the repository.
+- **No build step** — no bundler, no framework, no `node_modules`. A game is one HTML file plus
+  three small shared modules.
+- **Accounts** — e-mail and password sign-up, sessions stored as a JWT, profile with avatar.
+- **Social** — friend requests by invite link, groups with owner/member roles, direct messages,
+  group chat, notification badge, realtime delivery with a polling fallback.
+- **Leaderboards** — a global top 100 per game, best score per player, plus shareable challenge
+  links that carry a friend's score.
+- **Responsive rendering** — one logical canvas mapped to a device-pixel-ratio-aware backing
+  store, so 2D games are sharp on a phone and on a 2K monitor.
+- **A security model that assumes the client is hostile** — see below.
 
 ## Games
 
-| Game | File | Engine |
-|---|---|---|
-| Meshkat Runner 3D | `runner3d.html` | Three.js (WebGL) |
-| Moto 3D | `moto3d.html` | Three.js (WebGL) |
-| Archery | `archery.html` | Three.js (WebGL) |
-| Flappy Dragon | `flappy.html` | Canvas 2D |
-| Neon Stack | `stack.html` | Canvas 2D |
-| Shadow Duel | `shadowduel.html` | Canvas 2D |
-| Cave Explorer | `cave.html` | Canvas 2D |
-| Void Blaster | `blaster.html` | Canvas 2D |
-| Zombie Outbreak | `zombie.html` | Canvas 2D |
-| Sky Racer | `racer.html` | Canvas 2D |
-| Candy Rush | `candy.html` | Canvas 2D |
-| Simple War | `simplewar.html` | Canvas 2D |
-| Chess | `chess.html` | Canvas 2D + minimax |
-| Checkers | `checkers.html` | Canvas 2D + alpha-beta |
-
-All art is procedural — no image, font or audio assets. The only external dependency is
-Three.js r0.185.1, pulled through an import map.
-
----
+| Game | File | Engine | Genre |
+|---|---|---|---|
+| Meshkat Runner 3D | `runner3d.html` | Three.js | Endless runner |
+| Moto 3D | `moto3d.html` | Three.js | Racing |
+| Archery | `archery.html` | Three.js | Physics sport |
+| Flappy Dragon | `flappy.html` | Canvas 2D | Arcade |
+| Neon Stack | `stack.html` | Canvas 2D | Arcade |
+| Shadow Duel | `shadowduel.html` | Canvas 2D | Fighting |
+| Cave Explorer | `cave.html` | Canvas 2D | Roguelike |
+| Void Blaster | `blaster.html` | Canvas 2D | Shmup |
+| Zombie Outbreak | `zombie.html` | Canvas 2D | Survival |
+| Sky Racer | `racer.html` | Canvas 2D | Racing |
+| Candy Rush | `candy.html` | Canvas 2D | Match-3 |
+| Simple War | `simplewar.html` | Canvas 2D | Strategy |
+| Chess | `chess.html` | Canvas 2D | Board (minimax + alpha-beta) |
+| Checkers | `checkers.html` | Canvas 2D | Board (alpha-beta) |
 
 ## Architecture
 
 ```
 browser
-  index.html ......... landing page, game catalogue, global top 100
-  <game>.html ........ one file per game (2D canvas or WebGL)
-  config.js .......... Supabase URL + publishable key
-  cloud.js ........... Supabase client: auth, profiles, friends, groups,
-                       chat, notifications, support, leaderboards
-  hive.js ............ shared game shell: high-DPI canvas sizing,
-                       leaderboard panel, challenge links, collapsed menu
+  index.html ............ catalogue, global top 100
+  <game>.html ........... one file per game
+  config.js ............. public API endpoint and publishable key
+  cloud.js .............. Supabase client: auth, profiles, friends, groups,
+                          chat, notifications, leaderboards
+  hive.js ............... shared shell: canvas sizing, leaderboard panel,
+                          challenge links, collapsed menu
         |
-        | HTTPS (REST + RPC + WebSocket)
+        | HTTPS — REST, RPC and WebSocket
         v
 Supabase
-  Postgres + RLS ..... profiles, friendships, groups, group_members,
-                       dm_messages, group_messages, scores, run_sessions,
-                       pro_orders, support_messages
-  Auth ............... email + password, JWT
-  Realtime ........... postgres_changes on messages and friend requests
+  Postgres + RLS ........ profiles, friendships, groups, group_members,
+                          dm_messages, group_messages, scores, run_sessions,
+                          pro_orders, support_messages
+  Auth .................. e-mail + password, JWT
+  Realtime .............. row changes on messages and friend requests
 ```
+
+The browser is the whole front end. It calls the database API directly; there is no server of
+our own in the request path.
 
 ### Rendering model
 
-2D games draw into a fixed 400 x 600 logical space. `hive.js` sizes the canvas backing store to
-`displaySize x devicePixelRatio` (capped) and maps the logical space onto it, so every game is
-sharp on a phone and on a 2K monitor without a single bitmap asset. WebGL games opt out and let
-Three.js manage their canvas.
+2D games draw into a fixed 400 × 600 logical space. The shared shell sizes the canvas backing
+store to `displaySize × devicePixelRatio`, capped, and maps the logical space onto it. Game code
+never touches `canvas.width` or `canvas.height`, so a game written once stays sharp at any
+window size. The three WebGL pages opt out and let Three.js own their canvas.
 
-### Security model
+## Backend
 
-- Only the publishable (anon) key ships to the browser; every table has row-level security.
-- `profiles` uses **column-level grants** — a player may only change `username` and `avatar`,
-  so nobody can grant themselves PRO or rewrite their invite code.
-- Leaderboard writes go through `submit_score()`, never a client insert. The server opens a
-  timed `run_session` when a game page loads, so the elapsed time used to judge a score is
-  measured in Postgres; scores above a plausible points-per-second rate, too early, or beyond a
-  daily cap are rejected.
-- Support inbox reads are restricted to the owner's auth uid in a private schema, not just the
-  JWT email claim.
-- `grant_pro()` is revoked from `public`, `anon` and `authenticated`.
+`supabase-schema.sql` is a single idempotent migration — fifteen sections covering tables,
+indexes, row-level security, grants, security-definer functions, the realtime publication and a
+support inbox. The main tables:
 
-### Backend setup
+| Table | Purpose |
+|---|---|
+| `profiles` | one row per account: username, avatar, invite code, PRO flag |
+| `friendships` | requester/addressee pairs with pending/accepted status |
+| `groups`, `group_members` | group with an owner and member roles |
+| `dm_messages`, `group_messages` | chat history |
+| `scores` | leaderboard entries, written only through an RPC |
+| `run_sessions` | server-timed play sessions used to validate scores |
+| `game_limits` | per-game plausibility limits for those scores |
+| `support_messages` | contact form and feedback inbox |
 
-`supabase-schema.sql` is idempotent and contains 15 sections. Paste the whole file into the
-Supabase SQL editor and run it. It creates the tables, indexes, RLS policies, grants,
-security-definer functions, realtime publication and the support inbox.
+## Security model
 
----
+- The browser only ever receives the **publishable** key. Every table has row-level security, so
+  that key grants nothing beyond what the signed-in user's JWT allows.
+- **Column-level grants** on `profiles`: a player may change only `username` and `avatar`. A
+  table-wide update grant would let anyone set the PRO flag or rewrite their own invite code.
+- **No direct writes to `scores`.** A score is accepted only through `submit_score()`, which
+  requires a `run_session` the server opened when the game page loaded. Elapsed time is measured
+  in Postgres, so a client cannot claim a duration, and the score must fit a per-game
+  points-per-second ceiling, a per-session budget and a daily account cap.
+- **Owner-only data** is scoped to an auth uid held in a schema no client can reach, rather than
+  to a claim in the JWT.
+- **Support inbox inserts** are column-limited and stamped server-side by a trigger, so a sender
+  cannot forge the author, pre-set a reply or write an oversized payload.
+- Administrative functions such as `grant_pro()` are revoked from `public`, `anon` and
+  `authenticated`.
 
-## Run locally
+Anonymous requests are rejected on every table; all reads and writes go through RLS or a
+security-definer function.
 
-Any static server works; the site has no build step.
+## Running locally
 
-```powershell
+The site is static, so any file server works:
+
+```bash
 python -m http.server 8080
-# then open http://localhost:8080/index.html
 ```
 
-Opening `index.html` straight from disk will not work for the 3D pages, because ES modules and
-the WebGL import map need an HTTP origin.
+Then open `http://localhost:8080/index.html`. Opening the files directly from disk will not work —
+ES modules and the WebGL import map both require an HTTP origin.
 
----
+## Tech stack
 
-## Deploy
+- Vanilla JavaScript (ES modules), HTML, CSS — no framework, no build tooling
+- Three.js r0.185.1 via import map, the only external dependency
+- Canvas 2D with a custom high-DPI scaling layer
+- Web Audio for sound effects, generated at runtime
+- Supabase: Postgres, row-level security, Auth, Realtime, RPC
+- GitHub Pages for hosting
 
-### GitHub Pages (this repository)
-
-1. Push these files to the repository root.
-2. Settings -> Pages -> Source: *Deploy from a branch*, branch `main`, folder `/ (root)`.
-3. The site appears at `https://<user>.github.io/<repo>/`.
-
-All internal links are relative, and generated links (invites, challenge pages) derive their
-base path at runtime, so the site works from a project subpath as well as from a domain root.
-
-### Custom domain
-
-Add a `CNAME` file containing just the bare domain, for example:
+## Layout
 
 ```
-www.meshkats-games.io
+index.html            catalogue and global leaderboard
+<game>.html           one per game (14)
+config.js             API endpoint and publishable key
+cloud.js              auth, profiles, social, leaderboards
+hive.js               shared game shell
+account.html          sign in, sign up, profile, invite link
+chat.html             friends, groups, direct and group chat
+settings.html         profile, difficulty, sound, motion, theme
+contact.html          support and feedback forms
+inbox.html            owner view of support messages
+pro.html              PRO waitlist
+health.html           database diagnostics
+supabase-schema.sql   complete backend schema
 ```
-
-then point `www` at `<user>.github.io` with a CNAME record. Enable *Enforce HTTPS* in the Pages
-settings. For an apex domain, use GitHub's A records instead.
-
-### Mirror
-
-The same files are also published through Trae's static host at
-https://meshkats-games.traesite.cn. Both copies share one Supabase project, so accounts, chat
-and leaderboards are common to both.
-
----
-
-## Notes
-
-- `health.html` is a maintainer diagnostics page. It is intentionally not linked from the UI.
-- `supabase-schema.sql` contains no secrets: the publishable key is public by design and RLS is
-  what protects the data. It is published as a template — replace the `owner@example.com`
-  placeholders with the address you sign up with before running it.
-- Anonymous requests are rejected on every table (verified against the live project); clients
-  only reach data through row-level security and the security-definer functions.
