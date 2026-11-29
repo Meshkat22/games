@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRO — Meshkat's Gaming World</title>
+<style>
+  :root { --teal:#4ecdc4; --pink:#ff6b9d; --gold:#ffd93d; --muted:#8b93b5; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { background:#07070f; color:#e9ecf8; font-family:'Segoe UI',system-ui,sans-serif; overflow-x:hidden; }
+  body::before {
+    content:''; position:fixed; inset:-20%; pointer-events:none; z-index:0;
+    background:radial-gradient(circle at 20% 10%,rgba(255,217,61,.14),transparent 45%),
+               radial-gradient(circle at 80% 20%,rgba(255,107,157,.13),transparent 45%),
+               radial-gradient(circle at 50% 100%,rgba(78,205,196,.10),transparent 50%);
+  }
+  .wrap { position:relative; z-index:1; max-width:980px; margin:0 auto; padding:0 20px 70px; }
+  .chip {
+    position:fixed; top:14px; left:14px; z-index:100; padding:8px 13px; border-radius:10px;
+    background:rgba(8,8,18,.75); border:1px solid rgba(255,255,255,.16); color:#fff;
+    font-size:13px; font-weight:700; text-decoration:none; backdrop-filter:blur(8px);
+  }
+  .chip:hover { border-color:var(--teal); }
+  header { text-align:center; padding:70px 0 30px; }
+  .kicker {
+    display:inline-block; padding:6px 15px; border-radius:999px; margin-bottom:18px;
+    background:rgba(255,217,61,.12); border:1px solid rgba(255,217,61,.4);
+    color:var(--gold); font-size:11.5px; font-weight:800; letter-spacing:1px;
+  }
+  h1 { font-size:clamp(36px,7vw,64px); font-weight:900; letter-spacing:-2.5px; line-height:1.03; }
+  h1 span {
+    background:linear-gradient(110deg,var(--gold),#ff9a3d 45%,var(--pink));
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  }
+  .lead { color:var(--muted); max-width:520px; margin:16px auto 0; line-height:1.65; font-size:15px; }
+
+  .plans { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:38px; }
+  .plan {
+    background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.1);
+    border-radius:18px; padding:24px; display:flex; flex-direction:column;
+  }
+  .plan.pro {
+    border-color:rgba(255,217,61,.45);
+    background:linear-gradient(160deg,rgba(255,217,61,.1),rgba(255,107,157,.07));
+    box-shadow:0 24px 60px rgba(255,217,61,.1);
+  }
+  .plan h2 { font-size:16px; letter-spacing:1.4px; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
+  .plan.pro h2 { color:var(--gold); }
+  .price { font-size:40px; font-weight:900; letter-spacing:-2px; }
+  .price small { font-size:13px; font-weight:600; color:var(--muted); letter-spacing:0; }
+  .save { display:inline-block; margin-top:6px; font-size:11px; font-weight:800; color:var(--teal); }
+  .feat { list-style:none; margin:18px 0 22px; flex:1; }
+  .feat li { font-size:13px; color:#c8cde8; padding:7px 0; border-bottom:1px solid rgba(255,255,255,.05); }
+  .feat li:last-child { border-bottom:none; }
+  .feat li::before { content:'✓'; color:var(--teal); font-weight:900; margin-right:9px; }
+  .feat li.off { color:#5f6885; }
+  .feat li.off::before { content:'—'; color:#5f6885; }
+  .btn {
+    width:100%; padding:13px; border:none; border-radius:12px; cursor:pointer;
+    font:900 14px 'Segoe UI',sans-serif; letter-spacing:.4px;
+  }
+  .btn.gold { background:linear-gradient(115deg,var(--gold),#ff9a3d); color:#241700; }
+  .btn.ghost { background:transparent; border:1px solid rgba(255,255,255,.18); color:#c8cde8; }
+
+  .note {
+    margin-top:16px; padding:14px 16px; border-radius:12px; font-size:12.5px; line-height:1.7;
+    background:rgba(78,205,196,.07); border:1px solid rgba(78,205,196,.25); color:#bfe6e2;
+  }
+  .note b { color:var(--teal); }
+
+  .faq { margin-top:52px; }
+  .faq h3 { font-size:20px; margin-bottom:16px; letter-spacing:-.4px; }
+  details {
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.09);
+    border-radius:12px; padding:14px 16px; margin-bottom:9px; font-size:13.5px;
+  }
+  details summary { cursor:pointer; font-weight:700; color:#e9ecf8; }
+  details p { color:var(--muted); margin-top:9px; line-height:1.65; }
+
+  .modal {
+    position:fixed; inset:0; z-index:900; display:none; align-items:center; justify-content:center;
+    padding:20px; background:rgba(6,6,14,.9); backdrop-filter:blur(8px);
+  }
+  .modal.on { display:flex; }
+  .modal .box {
+    width:100%; max-width:380px; background:#14142a; border:1px solid rgba(255,255,255,.13);
+    border-radius:16px; padding:22px;
+  }
+  .modal h3 { font-size:18px; margin-bottom:6px; }
+  .modal p { color:var(--muted); font-size:12.5px; margin-bottom:14px; line-height:1.6; }
+  .modal input {
+    width:100%; padding:12px 14px; border-radius:10px; background:rgba(0,0,0,.35);
+    border:1px solid rgba(255,255,255,.16); color:#fff; font:14px 'Segoe UI',sans-serif; outline:none;
+  }
+  .modal input:focus { border-color:var(--teal); }
+  footer { margin-top:56px; text-align:center; color:#5f6885; font-size:11.5px; line-height:1.9; }
+  footer a { color:var(--teal); text-decoration:none; }
+  @media (max-width:760px) { .plans { grid-template-columns:1fr; } header { padding:56px 0 20px; } }
+</style>
+</head>
+<body>
+<a class="chip" href="index.html">← Hive</a>
+<div class="wrap">
+  <header>
+    <div class="kicker">👑 PRO MEMBERSHIP</div>
+    <h1>Play more.<br><span>Stand out.</span></h1>
+    <p class="lead">PRO is for players who want their own character, every map unlocked and no limits. One membership, every game.</p>
+  </header>
+
+  <div class="plans">
+    <div class="plan">
+      <h2>Free</h2>
+      <div class="price">$0<small> / forever</small></div>
+      <ul class="feat">
+        <li>All 9 games, unlimited plays</li>
+        <li>6 free characters</li>
+        <li>Local top-100 leaderboard</li>
+        <li>Friend challenges by link</li>
+        <li class="off">Custom character creator</li>
+        <li class="off">All maps unlocked</li>
+      </ul>
+      <a class="btn ghost" href="index.html" style="display:block;text-align:center;text-decoration:none;line-height:1.2">Keep playing free</a>
+    </div>
+
+    <div class="plan pro">
+      <h2>PRO</h2>
+      <div class="price">$3.99<small> / month</small></div>
+      <div class="save">or $29 / year — save 39%</div>
+      <ul class="feat">
+        <li>Everything in Free</li>
+        <li><b>Custom character creator</b></li>
+        <li>All maps unlocked instantly</li>
+        <li>Exclusive PRO skins</li>
+        <li>Early access to new games</li>
+        <li>Ad-free forever</li>
+      </ul>
+      <div style="display:flex;gap:8px;margin-top:2px">
+        <input id="wlEmail" type="email" placeholder="you@example.com"
+          style="flex:1;padding:11px 13px;border-radius:10px;background:rgba(0,0,0,.35);
+          border:1px solid rgba(255,255,255,.16);color:#fff;font:13px 'Segoe UI',sans-serif;outline:none">
+        <button class="btn gold" id="waitBtn" style="flex:0 0 124px">Join waitlist</button>
+      </div>
+      <p id="status" style="margin-top:10px;font-size:12px;line-height:1.5;min-height:18px"></p>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>Checkout opens soon.</b> Join the waitlist free of charge and you will be emailed the moment PRO
+    goes live — with a launch discount. PRO will use Stripe for secure card payments, with Apple&nbsp;Pay,
+    Google&nbsp;Pay and local methods such as Alipay and WeChat&nbsp;Pay where available.
+    Cancel anytime; nothing is charged today.
+  </div>
+
+  <div class="faq">
+    <h3>Questions</h3>
+    <details><summary>What happens to my scores and friends if I cancel?</summary>
+      <p>Nothing is deleted. You keep every score, your friends, your chat history and all free games. You only lose PRO-only features such as the custom character creator.</p></details>
+    <details><summary>Do I need PRO to beat my friends?</summary>
+      <p>No. Challenges, leaderboards and chat are free for everyone. PRO is cosmetic and convenience only — never pay-to-win.</p></details>
+    <details><summary>Refunds?</summary>
+      <p>If something does not work, contact us within 14 days of purchase for a full refund, no questions asked.</p></details>
+    <details><summary>Can I pay yearly?</summary>
+      <p>Yes — the yearly plan is $29 and works out roughly 39% cheaper than paying monthly.</p></details>
+    <details><summary>Is my payment information safe?</summary>
+      <p>Card details will never touch our servers. Checkout is handled by a licensed payment provider (Stripe or a merchant-of-record) that is PCI-compliant.</p></details>
+  </div>
+
+  <footer>
+    Questions? Reply to any message from us, or use <a href="account.html">Friends &amp; Chat</a>.<br>
+    © Meshkat's Gaming World · <a href="index.html">Games</a> · <a href="pro.html">PRO</a>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var btn = document.getElementById('waitBtn');
+  var email = document.getElementById('wlEmail');
+  var st = document.getElementById('status');
+
+  btn.onclick = function () {
+    var v = (email.value || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) {
+      st.style.color = '#ff9db0';
+      st.textContent = 'Enter a valid email address.';
+      return;
+    }
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem('meshkat.proWaitlist') || '[]'); } catch (e) {}
+    if (list.indexOf(v) === -1) list.push(v);
+    try { localStorage.setItem('meshkat.proWaitlist', JSON.stringify(list)); } catch (e) {}
+    st.style.color = '#7dffd0';
+    st.textContent = 'You are on the list — we will email you at launch.';
+    email.value = '';
+  };
+})();
+</script>
+</body>
+</html>

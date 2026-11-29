@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Settings — Meshkat's Gaming World</title>
+<style>
+  :root { --teal:#4ecdc4; --pink:#ff6b9d; --gold:#ffd93d; --muted:#8b93b5;
+    --bg:#07070f; --card:rgba(255,255,255,.045); --line:rgba(255,255,255,.1); }
+  body.theme-neon { --teal:#a78bfa; --pink:#ff2d95; --gold:#4ecdc4; }
+  body.theme-sunset { --teal:#ffb26b; --pink:#ff6b9d; --gold:#ffd93d; }
+  body.theme-light { --bg:#f4f2ec; --card:rgba(0,0,0,.04); --line:rgba(0,0,0,.12);
+    --teal:#0f8c84; --pink:#c9346a; --gold:#a57706; }
+  body.theme-light { color:#1c1a24; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { min-height:100%; background:var(--bg); color:#e9ecf8;
+    font-family:'Segoe UI',system-ui,sans-serif; transition:background .25s; }
+  body.theme-light { color:#1c1a24; }
+  .wrap { max-width:760px; margin:0 auto; padding:26px 18px 70px; }
+  .chip { position:fixed; top:14px; left:14px; padding:8px 13px; border-radius:10px;
+    background:rgba(10,10,24,.8); border:1px solid var(--line); color:#fff;
+    font-size:13px; font-weight:700; text-decoration:none; z-index:50; }
+  h1 { font-size:28px; font-weight:900; letter-spacing:-.8px; margin:14px 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px;
+    padding:18px; margin-bottom:14px; }
+  .card h2 { font-size:11px; text-transform:uppercase; letter-spacing:1.4px;
+    color:var(--muted); margin-bottom:13px; font-weight:800; }
+  .field { margin-bottom:14px; }
+  .field:last-child { margin-bottom:0; }
+  label { display:block; font-size:11.5px; color:var(--muted); font-weight:700; margin-bottom:6px; }
+  input[type=text] { width:100%; padding:11px 13px; border-radius:10px; background:rgba(0,0,0,.25);
+    border:1px solid var(--line); color:inherit; font:14px 'Segoe UI',sans-serif; outline:none; }
+  input[type=text]:focus { border-color:var(--teal); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .seg { display:flex; gap:7px; flex-wrap:wrap; }
+  .seg button { flex:1; min-width:86px; padding:11px 8px; border-radius:10px; cursor:pointer;
+    background:transparent; border:1px solid var(--line); color:var(--muted);
+    font:800 12.5px 'Segoe UI',sans-serif; transition:all .15s; }
+  .seg button.on { border-color:var(--teal); color:var(--teal); background:rgba(78,205,196,.1); }
+  .avatar-grid { display:flex; gap:8px; flex-wrap:wrap; }
+  .av { width:42px; height:42px; border-radius:11px; border:2px solid transparent;
+    background:rgba(255,255,255,.06); display:grid; place-items:center; font-size:19px; cursor:pointer; }
+  .av.on { border-color:var(--teal); }
+  .toggle { display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:12px 14px; border-radius:11px; background:rgba(0,0,0,.2);
+    border:1px solid var(--line); font-size:13px; font-weight:600; cursor:pointer; }
+  .sw { width:40px; height:21px; border-radius:11px; background:rgba(255,255,255,.18);
+    position:relative; transition:background .18s; flex:none; }
+  .sw::after { content:''; position:absolute; top:2px; left:2px; width:17px; height:17px;
+    border-radius:50%; background:#fff; transition:transform .18s; }
+  .toggle.on .sw { background:var(--teal); }
+  .toggle.on .sw::after { transform:translateX(19px); }
+  .note { font-size:11.5px; color:var(--muted); line-height:1.6; margin-top:10px; }
+  .links { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+  .links a { padding:12px; border-radius:11px; text-align:center; text-decoration:none;
+    background:rgba(78,205,196,.1); border:1px solid rgba(78,205,196,.32);
+    color:var(--teal); font-weight:800; font-size:12.5px; }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(14px);
+    background:var(--teal); color:#04171a; padding:11px 18px; border-radius:11px;
+    font:800 12.5px 'Segoe UI',sans-serif; opacity:0; transition:all .25s; pointer-events:none; z-index:99; }
+  .toast.on { opacity:1; transform:translateX(-50%) translateY(0); }
+  @media (max-width:520px){ .links{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<a class="chip" href="index.html">← Hive</a>
+<div class="wrap">
+  <h1>Settings</h1>
+  <div class="sub">Your profile, audio, difficulty and look — saved on this device and used by every game.</div>
+
+  <div class="card">
+    <h2>Profile</h2>
+    <div class="field">
+      <label>Display name</label>
+      <input type="text" id="name" maxlength="16" placeholder="Your name">
+    </div>
+    <div class="field">
+      <label>Avatar</label>
+      <div class="avatar-grid" id="avatars"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Gameplay</h2>
+    <div class="field">
+      <label>Difficulty</label>
+      <div class="seg" id="diff">
+        <button data-v="easy">Easy</button>
+        <button data-v="normal">Normal</button>
+        <button data-v="hard">Hard</button>
+      </div>
+      <div class="note" id="diffNote"></div>
+    </div>
+    <div class="field">
+      <label>Sound</label>
+      <div class="toggle" id="sound"><span>🔊 Sound effects</span><span class="sw"></span></div>
+    </div>
+    <div class="field">
+      <label>Motion</label>
+      <div class="toggle" id="motion"><span>🎞️ Reduce motion &amp; screen shake</span><span class="sw"></span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Theme</h2>
+    <div class="seg" id="theme">
+      <button data-v="dark">Dark</button>
+      <button data-v="neon">Neon</button>
+      <button data-v="sunset">Sunset</button>
+      <button data-v="light">Light</button>
+    </div>
+    <div class="note">Themes recolour the site and menus. In-game artwork keeps its own style so the games stay readable.</div>
+  </div>
+
+  <div class="card">
+    <h2>Account</h2>
+    <div class="links">
+      <a href="account.html">👥 Friends &amp; profile</a>
+      <a href="chat.html">💬 Chat</a>
+      <a href="contact.html">✉️ Contact us</a>
+      <a href="account.html">🔐 Account &amp; sign-in</a>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast">Saved</div>
+
+<script>
+(function () {
+  var DEFAULTS = { name:'', avatar:'🐉', sound:'on', difficulty:'normal', theme:'dark', motion:'on' };
+  var AV = ['🐉','🦄','🐦','🐰','🐴','🦊','🐺','🐼'];
+  var DIFF_NOTE = {
+    easy: 'Relaxed: slower AI, gentler waves, more forgiving timing.',
+    normal: 'The intended experience.',
+    hard: 'Smarter AI, faster enemies, tighter timings.'
+  };
+
+  function get(k, fb) {
+    try { var v = localStorage.getItem(k); return v === null ? fb : v; } catch (e) { return fb; }
+  }
+  function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+  var s = {
+    name: get('meshkat.name', ''),
+    avatar: get('meshkat.avatar', DEFAULTS.avatar),
+    sound: get('meshkat.sound', 'on'),
+    difficulty: get('meshkat.difficulty', 'normal'),
+    theme: get('meshkat.theme', 'dark'),
+    motion: get('meshkat.motion', 'on')
+  };
+
+  var toastEl = document.getElementById('toast');
+  var tTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg || 'Saved';
+    toastEl.classList.add('on');
+    clearTimeout(tTimer);
+    tTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 1600);
+  }
+
+  /* name + avatar also mirror into meshkat.profile so games pick them up */
+  function syncProfile() {
+    try {
+      var p = JSON.parse(localStorage.getItem('meshkat.profile') || '{}');
+      p.name = s.name;
+      p.avatar = s.avatar;
+      localStorage.setItem('meshkat.profile', JSON.stringify(p));
+    } catch (e) {}
+    set('meshkat.name', s.name);
+    set('meshkat.avatar', s.avatar);
+  }
+
+  var nameEl = document.getElementById('name');
+  nameEl.value = s.name;
+  nameEl.addEventListener('input', function () {
+    s.name = nameEl.value.trim().slice(0, 16);
+    syncProfile();
+  });
+
+  var avWrap = document.getElementById('avatars');
+  AV.forEach(function (a) {
+    var d = document.createElement('div');
+    d.className = 'av' + (a === s.avatar ? ' on' : '');
+    d.textContent = a;
+    d.onclick = function () {
+      s.avatar = a;
+      avWrap.querySelectorAll('.av').forEach(function (x) { x.classList.toggle('on', x.textContent === a); });
+      syncProfile();
+      toast('Avatar updated');
+    };
+    avWrap.appendChild(d);
+  });
+
+  function paintSeg(id, value) {
+    document.getElementById(id).querySelectorAll('button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.v === value);
+    });
+  }
+  paintSeg('diff', s.difficulty);
+  paintSeg('theme', s.theme);
+
+  document.getElementById('diff').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    s.difficulty = b.dataset.v;
+    set('meshkat.difficulty', s.difficulty);
+    paintSeg('diff', s.difficulty);
+    document.getElementById('diffNote').textContent = DIFF_NOTE[s.difficulty];
+    toast('Difficulty: ' + s.difficulty);
+  });
+  document.getElementById('diffNote').textContent = DIFF_NOTE[s.difficulty];
+
+  function applyTheme() {
+    document.body.className = 'theme-' + s.theme;
+    set('meshkat.theme', s.theme);
+  }
+  applyTheme();
+  document.getElementById('theme').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    s.theme = b.dataset.v;
+    applyTheme();
+    paintSeg('theme', s.theme);
+    toast('Theme: ' + s.theme);
+  });
+
+  function paintToggle(id, on) { document.getElementById(id).classList.toggle('on', on); }
+  paintToggle('sound', s.sound !== 'off');
+  paintToggle('motion', s.motion !== 'off');
+
+  document.getElementById('sound').onclick = function () {
+    s.sound = (s.sound === 'off') ? 'on' : 'off';
+    set('meshkat.sound', s.sound);
+    paintToggle('sound', s.sound !== 'off');
+    toast(s.sound === 'off' ? 'Sound off' : 'Sound on');
+  };
+  document.getElementById('motion').onclick = function () {
+    s.motion = (s.motion === 'off') ? 'on' : 'off';
+    set('meshkat.motion', s.motion);
+    paintToggle('motion', s.motion !== 'off');
+    toast(s.motion === 'off' ? 'Reduced motion' : 'Full motion');
+  };
+
+  syncProfile();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chat — Meshkat's Gaming World</title>
+<style>
+  :root {
+    --bg: #07070f;
+    --card: rgba(255,255,255,0.045);
+    --border: rgba(255,255,255,0.1);
+    --teal: #4ecdc4;
+    --pink: #ff6b9d;
+    --gold: #ffd93d;
+    --text: #e9ecf8;
+    --muted: #8b93b5;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text); overflow: hidden;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ''; position: fixed; inset: -20%; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(circle at 14% 8%, rgba(78,205,196,0.14), transparent 42%),
+      radial-gradient(circle at 86% 4%, rgba(255,107,157,0.12), transparent 42%),
+      radial-gradient(circle at 60% 98%, rgba(255,217,61,0.07), transparent 46%);
+  }
+  a { color: inherit; text-decoration: none; }
+  .chip {
+    position: fixed; top: 16px; left: 16px; z-index: 20; padding: 8px 14px;
+    border-radius: 10px; font-size: 13px; font-weight: 700;
+    background: rgba(10,10,25,0.72); border: 1px solid rgba(255,255,255,0.14);
+    backdrop-filter: blur(8px); transition: border-color .15s, transform .15s;
+  }
+  .chip:hover { border-color: var(--teal); transform: translateY(-1px); }
+  .shell {
+    position: relative; z-index: 1; height: 100vh; height: 100dvh;
+    padding: 58px 16px 16px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .hidden { display: none !important; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; }
+  .center { max-width: 470px; width: 100%; margin: auto; }
+  .pad { padding: 26px; }
+  h1 { font-size: 22px; font-weight: 900; letter-spacing: -.4px; margin-bottom: 8px; }
+  .muted-p { color: var(--muted); font-size: 13px; line-height: 1.65; }
+  .muted-p code {
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--gold);
+    background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 5px;
+  }
+  .btn {
+    display: inline-block; margin-top: 16px; padding: 10px 16px; border-radius: 11px;
+    font-size: 13px; font-weight: 800; color: #04211f;
+    background: linear-gradient(135deg, rgba(78,205,196,0.92), rgba(78,205,196,0.58));
+  }
+  button {
+    font-family: inherit; font-size: 13px; font-weight: 700; color: var(--text);
+    cursor: pointer; padding: 9px 13px; border-radius: 10px;
+    border: 1px solid var(--border); background: rgba(255,255,255,0.06);
+    transition: all .16s;
+  }
+  button:hover:not(:disabled) { border-color: rgba(78,205,196,0.55); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(135deg, rgba(78,205,196,0.92), rgba(78,205,196,0.6));
+    border-color: transparent; color: #04211f;
+  }
+  /* ---------- layout ---------- */
+  .app { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 14px; }
+  .side { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .side-head { display: flex; align-items: center; gap: 10px; padding: 13px 14px; border-bottom: 1px solid var(--border); }
+  .me-av {
+    width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+    font-size: 18px; background: rgba(78,205,196,0.13); border: 1px solid rgba(78,205,196,0.3);
+    flex: 0 0 auto;
+  }
+  .side-id { min-width: 0; flex: 1; }
+  .side-id b { display: block; font-size: 15px; font-weight: 900; letter-spacing: -.2px; }
+  .side-id i {
+    display: block; font-style: normal; font-size: 11.5px; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .threads { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .thread {
+    display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
+    padding: 9px; border-radius: 12px; font-weight: 400;
+    background: rgba(255,255,255,0.028); border: 1px solid transparent;
+  }
+  .thread:hover:not(:disabled) { background: rgba(78,205,196,0.07); border-color: rgba(78,205,196,0.24); }
+  .thread.sel { background: rgba(78,205,196,0.13); border-color: rgba(78,205,196,0.42); }
+  .av {
+    width: 33px; height: 33px; border-radius: 10px; display: grid; place-items: center;
+    font-size: 16px; font-weight: 800; flex: 0 0 auto;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12);
+  }
+  .av.sm { width: 22px; height: 22px; border-radius: 7px; font-size: 12px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b, .nm i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nm b { font-size: 12.8px; font-weight: 700; }
+  .nm i { font-style: normal; font-size: 10.5px; color: var(--muted); }
+  .unread { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 10.5px; font-weight: 800; color: var(--pink); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pink); box-shadow: 0 0 8px rgba(255,107,157,.75); }
+  .empty-mini { font-size: 12px; color: var(--muted); line-height: 1.6; padding: 14px 10px; }
+  /* ---------- chat pane ---------- */
+  .chatpane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; position: relative; }
+  .chat-head {
+    display: flex; align-items: center; gap: 10px; padding: 12px 15px; min-height: 59px;
+    border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 3;
+    background: rgba(9,9,20,0.85); backdrop-filter: blur(8px); flex-wrap: wrap;
+  }
+  .chat-head .who { flex: 1; min-width: 0; }
+  .chat-head .who b { display: block; font-size: 14.5px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-head .who i { display: block; font-style: normal; font-size: 11px; color: var(--muted); }
+  .back { display: none; font-size: 14px; line-height: 1; padding: 6px 9px; border-radius: 9px; }
+  .pill {
+    font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 999px; white-space: nowrap;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--border); color: var(--muted);
+  }
+  .pill:hover:not(:disabled) { color: var(--teal); }
+  .members {
+    padding: 9px 15px 12px; border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto;
+  }
+  .members .pill { display: flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
+  .rbadge { font-size: 9px; font-weight: 800; border-radius: 5px; padding: 1px 4px; line-height: 1.55; }
+  .rbadge.r5 { color: #ffd93d; background: rgba(255,217,61,.15); }
+  .rbadge.r4 { color: #8b93b5; background: rgba(255,255,255,.07); }
+  .mact { display: flex; align-items: center; gap: 4px; }
+  .mact button { font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 6px; line-height: 1.5; }
+  .mact button.danger:hover:not(:disabled) { border-color: rgba(255,107,157,.6); color: #ffb4c9; }
+  .msgs {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 9px;
+  }
+  .msgs::-webkit-scrollbar { width: 8px; }
+  .msgs::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.13); border-radius: 9px; }
+  .msg { display: flex; flex-direction: column; max-width: 76%; }
+  .msg .sender { font-size: 10.5px; font-weight: 700; color: var(--teal); margin: 0 0 3px 4px; }
+  .bubble {
+    padding: 9px 13px; border-radius: 14px 14px 14px 5px; font-size: 13.5px; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.08);
+  }
+  .time { font-size: 10px; color: #6d7799; margin: 3px 4px 0; }
+  .msg.mine { align-self: flex-end; align-items: flex-end; }
+  .msg.mine .bubble {
+    background: rgba(78,205,196,0.16); border-color: rgba(78,205,196,0.32);
+    border-radius: 14px 14px 5px 14px;
+  }
+  .msg.mine .time { margin-left: 0; margin-right: 4px; }
+  .msg-empty { margin: auto; text-align: center; padding: 30px 12px; max-width: 320px; }
+  .msg-empty .big { font-size: 30px; margin-bottom: 8px; }
+  .msg-empty b { display: block; font-size: 14.5px; font-weight: 800; margin-bottom: 5px; }
+  .msg-empty span { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .composer { border-top: 1px solid var(--border); padding: 10px 13px 11px; }
+  .crow { display: flex; align-items: center; gap: 8px; }
+  .crow input {
+    flex: 1; min-width: 0; font-family: inherit; font-size: 13.5px; color: var(--text);
+    padding: 10px 12px; border-radius: 11px; outline: none;
+    background: rgba(0,0,0,0.28); border: 1px solid var(--border);
+    transition: border-color .16s;
+  }
+  .crow input:focus { border-color: rgba(78,205,196,0.65); }
+  .crow input::placeholder { color: #6d7799; }
+  .meta { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-top: 6px; }
+  .meta .over { color: var(--pink); font-weight: 800; }
+  /* ---------- toasts ---------- */
+  .toasts {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    width: min(420px, calc(100% - 28px)); pointer-events: none;
+  }
+  .toast {
+    padding: 10px 15px; border-radius: 11px; font-size: 12.5px; font-weight: 600; line-height: 1.45;
+    background: rgba(16,18,32,0.96); border: 1px solid var(--border); text-align: center;
+    box-shadow: 0 16px 34px rgba(0,0,0,0.5); animation: tin .2s ease-out;
+  }
+  .toast.err { border-color: rgba(255,107,157,0.5); color: #ffb4c9; }
+  .toast.ok { border-color: rgba(78,205,196,0.5); color: #b8f2ec; }
+  @keyframes tin { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @media (max-width: 720px) {
+    .shell { padding: 56px 10px 10px; }
+    .app { display: block; position: relative; }
+    .side { height: 100%; }
+    .chatpane {
+      position: absolute; inset: 0; z-index: 3; background: #0a0a16;
+      transform: translateX(100%); transition: transform .24s ease;
+      box-shadow: -18px 0 40px rgba(0,0,0,0.55);
+    }
+    .app.chatting .chatpane { transform: none; }
+    .back { display: inline-block; }
+    .msg { max-width: 86%; }
+  }
+  @media (max-width: 720px) and (prefers-reduced-motion: reduce) { .chatpane { transition: none; } }
+</style>
+</head>
+<body>
+<a class="chip" href="index.html">← Hive</a>
+
+<div class="shell">
+  <div class="center hidden" id="viewState"></div>
+  <div class="app hidden" id="app">
+    <aside class="side card">
+      <div class="side-head">
+        <span class="me-av" id="meAv">·</span>
+        <div class="side-id"><b>Chats</b><i id="meName">…</i></div>
+      </div>
+      <div class="threads" id="threads"></div>
+    </aside>
+    <section class="chatpane card">
+      <div class="chat-head" id="chatHead"></div>
+      <div class="members hidden" id="members"></div>
+      <div class="msgs" id="msgs"></div>
+      <div class="composer">
+        <div class="crow">
+          <input id="msgInput" type="text" maxlength="500" autocomplete="off"
+                 placeholder="Write a message…" disabled>
+          <button class="primary" id="sendBtn" type="button" disabled>Send</button>
+        </div>
+        <div class="meta"><span id="charCount">0 / 500</span><span>Enter to send</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="config.js"></script>
+<script>window.MESH_NOTIFY = true;</script>
+<script src="cloud.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var C = window.MESH_CLOUD;
+  var MAXLEN = 500;
+  var SEEN_KEY = 'meshkat.chat.last';
+
+  var elState = document.getElementById('viewState');
+  var elApp = document.getElementById('app');
+  var elThreads = document.getElementById('threads');
+  var elHead = document.getElementById('chatHead');
+  var elMembers = document.getElementById('members');
+  var elMsgs = document.getElementById('msgs');
+  var elInput = document.getElementById('msgInput');
+  var elSend = document.getElementById('sendBtn');
+  var elCount = document.getElementById('charCount');
+  var elToasts = document.getElementById('toasts');
+  var elMeAv = document.getElementById('meAv');
+  var elMeName = document.getElementById('meName');
+
+  var threads = [];
+  var open = null;
+  var cache = {};        // threadKey -> { items, ids, lastId, loaded, busy }
+  var unread = {};       // threadKey -> count
+  var memberMap = {};    // groupId -> [profile]
+  var roles = {};        // groupId -> my role in that group (5 admin, 4 member)
+  var profs = {};        // userId -> profile
+  var seen = readSeen(); // threadKey -> lastSeenMessageId
+  var timers = { open: null, all: null };
+  var booted = false;
+  var bootedUser = null;
+  var scanning = false;
+  var busySend = false;
+  var forceScroll = true;
+  var lastToast = { msg: '', at: 0 };
+
+  /* ---------- helpers ---------- */
+  function h(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function firstGlyph(s) {
+    var str = String(s == null ? '' : s).trim();
+    if (!str) return '?';
+    var chars = Array.from ? Array.from(str) : str.split('');
+    return chars[0] || '?';
+  }
+  function toast(msg, kind) {
+    if (!msg) return;
+    var now = Date.now();
+    if (kind === 'err' && lastToast.msg === msg && now - lastToast.at < 5000) return;
+    lastToast = { msg: msg, at: now };
+    var t = document.createElement('div');
+    t.className = 'toast ' + (kind || '');
+    t.textContent = msg;
+    elToasts.appendChild(t);
+    setTimeout(function () {
+      t.style.transition = 'opacity .25s, transform .25s';
+      t.style.opacity = '0';
+      t.style.transform = 'translateY(8px)';
+      setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 280);
+    }, 3000);
+  }
+  function fail(e) { toast((e && e.message) ? e.message : 'Something went wrong', 'err'); }
+  function safe(fn) {
+    try {
+      return Promise.resolve(fn()).then(
+        function (d) { return { ok: true, data: d }; },
+        function (e) { fail(e); return { ok: false, data: null }; }
+      );
+    } catch (e) {
+      fail(e);
+      return Promise.resolve({ ok: false, data: null });
+    }
+  }
+  function hhmm(v) {
+    var d = v ? new Date(v) : new Date();
+    if (isNaN(d.getTime())) return '';
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function readSeen() {
+    try {
+      var o = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}');
+      return (o && typeof o === 'object') ? o : {};
+    } catch (e) { return {}; }
+  }
+  function writeSeen() {
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) {}
+  }
+  function markSeen(key, id) {
+    if (!key || id == null) return;
+    if (seen[key] === id) return;
+    seen[key] = id;
+    writeSeen();
+  }
+  function myId() {
+    try { return (C && typeof C.userId === 'function') ? C.userId() : null; } catch (e) { return null; }
+  }
+  function isReady() { return !!(C && C.ready === true && typeof C.listFriends === 'function'); }
+  function loggedIn() {
+    return !!(isReady() && typeof C.isLoggedIn === 'function' && C.isLoggedIn());
+  }
+  function avHtml(name, emoji, small) {
+    var glyph = String(emoji == null ? '' : emoji).trim() || firstGlyph(name);
+    var key = String(name == null ? '?' : name);
+    var hue = 0;
+    for (var i = 0; i < key.length; i++) hue = (hue * 31 + key.charCodeAt(i)) % 360;
+    return '<span class="av' + (small ? ' sm' : '') + '" style="background:hsla(' + hue +
+      ',65%,55%,.16);border-color:hsla(' + hue + ',65%,60%,.4);color:hsl(' + hue +
+      ',70%,76%)">' + h(glyph) + '</span>';
+  }
+
+  /* ---------- screens ---------- */
+  function showState(html) {
+    elApp.classList.add('hidden');
+    elState.classList.remove('hidden');
+    elState.innerHTML = html;
+  }
+  function route() {
+    if (!isReady()) {
+      stopTimers();
+      booted = false;
+      bootedUser = null;
+      showState('<div class="card pad"><h1>Chat needs the database</h1>' +
+        '<p class="muted-p">Open <code>config.js</code> and fill in your Supabase Project URL and anon key.</p></div>');
+      return;
+    }
+    if (!loggedIn()) {
+      stopTimers();
+      booted = false;
+      bootedUser = null;
+      open = null;
+      elApp.classList.remove('chatting');
+      showState('<div class="card pad"><h1>Sign in to chat</h1>' +
+        '<p class="muted-p">Messages need an account so everyone knows who is talking.</p>' +
+        '<a class="btn" href="account.html">Sign in on the account page →</a></div>');
+      return;
+    }
+    elState.classList.add('hidden');
+    elState.innerHTML = '';
+    elApp.classList.remove('hidden');
+    var uid = myId();
+    if (!booted || bootedUser !== uid) {
+      booted = true;
+      bootedUser = uid;
+      startBoot();
+    }
+  }
+
+  function startBoot() {
+    threads = []; cache = {}; unread = {}; memberMap = {}; profs = {}; roles = {};
+    open = null; busySend = false; forceScroll = true;
+    elApp.classList.remove('chatting');
+    elMeName.textContent = '…';
+    elMeAv.textContent = '·';
+    elThreads.innerHTML = '<div class="empty-mini">Loading chats…</div>';
+    renderHead();
+    safe(function () { return C.myProfile(); }).then(function (r) {
+      var p = r.data || {};
+      var name = p.username || 'Player';
+      elMeName.textContent = name;
+      elMeAv.textContent = firstGlyph(p.avatar || name);
+    });
+    joinFromLink().then(function (joined) {
+      loadThreads();
+      if (joined) toast('Joined ' + (joined.name || 'group'), 'ok');
+    });
+  }
+
+  /* ---------- join from invite link ---------- */
+  function joinFromLink() {
+    return new Promise(function (resolve) {
+      var code = null;
+      if (!loggedIn() || typeof C.pendingGroup !== 'function' ||
+          typeof C.applyPendingGroup !== 'function') { resolve(null); return; }
+      try { code = C.pendingGroup(); } catch (e) { resolve(null); return; }
+      if (!code) { resolve(null); return; }
+      var name = '';
+      safe(function () {
+        return (typeof C.peekGroupCode === 'function') ? C.peekGroupCode(code) : null;
+      }).then(function (p) {
+        var pd = (p && p.ok && p.data) || null;
+        if (pd && pd.status === 'not_found') { toast('Group link is invalid', 'err'); resolve(null); return; }
+        if (pd && pd.name) name = pd.name;
+        safe(function () { return C.applyPendingGroup(); }).then(function (r) {
+          if (!r.ok) { resolve(null); return; }
+          var d = r.data, good = true;
+          if (d === false) good = false;
+          else if (typeof d === 'string') good = (d === 'ok');
+          else if (d && typeof d === 'object' && d.status) good = (d.status === 'ok');
+          if (!good) { toast('Group link is invalid', 'err'); resolve(null); return; }
+          if (!name && d && typeof d === 'object') {
+            name = d.name || (d.group && d.group.name) || '';
+          }
+          resolve({ name: name });
+        });
+      });
+    });
+  }
+
+  function loadThreads() {
+    Promise.all([
+      safe(function () { return C.listFriends(); }),
+      safe(function () { return C.listGroups(); })
+    ]).then(function (res) {
+      if (!booted || !loggedIn()) return;
+      var friends = (res[0] && res[0].data) || [];
+      var groups = (res[1] && res[1].data) || [];
+      var list = [];
+      friends.forEach(function (f) {
+        if (!f || f.status !== 'accepted') return;
+        var p = f.profile || {};
+        if (p.id) profs[p.id] = p;
+        list.push({
+          key: 'dm:' + f.other, kind: 'dm', id: f.other,
+          name: p.username || 'Unknown', emoji: p.avatar || '',
+          sub: 'Direct message'
+        });
+      });
+      list.sort(function (a, b) {
+        var x = a.name.toLowerCase(), y = b.name.toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+      });
+      var jobs = groups.map(function (g) {
+        return safe(function () { return C.groupMembers(g.id); }).then(function (r) {
+          var ms = (r && r.data) || [];
+          memberMap[g.id] = ms;
+          cacheMyRole(g.id, ms);
+          ms.forEach(function (p) { if (p && p.id) profs[p.id] = p; });
+          return {
+            key: 'grp:' + g.id, kind: 'group', id: g.id,
+            name: g.name || 'Group', emoji: '', count: ms.length,
+            code: g.invite_code || '',
+            sub: 'Group · ' + ms.length + ' member' + (ms.length === 1 ? '' : 's')
+          };
+        });
+      });
+      Promise.all(jobs).then(function (gs) {
+        if (!booted) return;
+        threads = list.concat(gs.filter(Boolean));
+        renderThreads();
+        renderHead();
+        scanUnread();
+        startAllPoll();
+      });
+    });
+  }
+
+  /* ---------- roles ---------- */
+  function cacheMyRole(gid, ms) {
+    var uid = myId(), found = 0;
+    (ms || []).forEach(function (p) { if (p && p.id === uid) found = Number(p.role) || 0; });
+    roles[gid] = found;
+  }
+  function roleOf(gid) {
+    var uid = myId();
+    var ms = memberMap[gid] || [];
+    for (var i = 0; i < ms.length; i++) if (ms[i] && ms[i].id === uid) return Number(ms[i].role) || 0;
+    return roles[gid] || 0;
+  }
+  function roleBadge(role) {
+    if (role === 5) return '<span class="rbadge r5">R5</span>';
+    if (role === 4) return '<span class="rbadge r4">R4</span>';
+    return '';
+  }
+  function statusText(st) {
+    if (st === 'forbidden') return 'Only group admins can do that (forbidden)';
+    if (st === 'self') return 'You cannot change that on yourself (self)';
+    if (st === 'bad_role') return 'That role is not allowed (bad_role)';
+    if (st === 'auth') return 'Please sign in again (auth)';
+    return 'That did not work';
+  }
+
+  /* ---------- thread list ---------- */
+  function renderThreads() {
+    if (!threads.length) {
+      elThreads.innerHTML = '<div class="empty-mini">No chats yet. Add friends or join a group on the account page.</div>';
+      return;
+    }
+    elThreads.innerHTML = threads.map(function (t) {
+      var n = unread[t.key] || 0;
+      var sel = open && open.key === t.key;
+      var label = t.name + (t.kind === 'group' && roles[t.id] === 5 ? ' (R5)' : '');
+      return '<button class="thread' + (sel ? ' sel' : '') + '" type="button" data-key="' + h(t.key) + '">' +
+        avHtml(t.name, t.emoji) +
+        '<span class="nm"><b>' + h(label) + '</b><i>' + h(t.sub) + '</i></span>' +
+        (n ? '<span class="unread"><i class="dot"></i>' + n + '</span>' : '') +
+        '</button>';
+    }).join('');
+  }
+
+  function findThread(key) {
+    for (var i = 0; i < threads.length; i++) if (threads[i].key === key) return threads[i];
+    return null;
+  }
+
+  function openThread(key) {
+    var t = findThread(key);
+    if (!t) return;
+    open = t;
+    forceScroll = true;
+    elApp.classList.add('chatting');
+    unread[key] = 0;
+    renderThreads();
+    renderHead();
+    var c = cache[key];
+    renderMessages(c && c.loaded ? c.items : null);
+    loadHistory(t, true);
+    startOpenPoll();
+  }
+
+  function closeThread() {
+    open = null;
+    elApp.classList.remove('chatting');
+    stopTimer('open');
+    elMembers.classList.add('hidden');
+    elMembers.innerHTML = '';
+    elInput.value = '';
+    updateComposer();
+    renderThreads();
+    renderHead();
+  }
+
+  /* ---------- header ---------- */
+  function renderHead() {
+    elMembers.classList.add('hidden');
+    elMembers.innerHTML = '';
+    if (!open) {
+      elHead.innerHTML = '<div class="who"><b>Chats</b><i>Pick a conversation to start</i></div>';
+      elMsgs.innerHTML = '<div class="msg-empty"><div class="big">💬</div>' +
+        '<b>No chat open</b><span>Choose a friend or a group from the list.</span></div>';
+      updateComposer();
+      return;
+    }
+    var t = open;
+    var bits = '';
+    if (t.kind === 'group') {
+      var mineRole = roleOf(t.id), known = (mineRole === 4 || mineRole === 5);
+      bits = '<button class="pill" id="memberChip" type="button">' + t.count + ' member' +
+        (t.count === 1 ? '' : 's') + ' ▾</button>' +
+        '<span class="pill' + (known ? '' : ' hidden') + '" id="myRoleChip">You: R' +
+        (known ? mineRole : '') + '</span>' +
+        (t.code ? '<button class="pill" id="inviteBtn" type="button">🔗 Invite</button>' : '');
+    }
+    elHead.innerHTML =
+      '<button class="back" id="backBtn" type="button" aria-label="Back">←</button>' +
+      avHtml(t.name, t.emoji) +
+      '<div class="who"><b>' + h(t.name) + '</b><i>' + h(t.sub) + '</i></div>' +
+      bits;
+    updateComposer();
+  }
+
+  function updateRoleChip() {
+    var chip = document.getElementById('myRoleChip');
+    if (!chip || !open || open.kind !== 'group') return;
+    var r = roleOf(open.id);
+    var known = (r === 4 || r === 5);
+    chip.textContent = 'You: R' + (known ? r : '');
+    if (known) chip.classList.remove('hidden'); else chip.classList.add('hidden');
+  }
+
+  function renderMembers() {
+    if (!open || open.kind !== 'group') return;
+    var ms = memberMap[open.id] || [];
+    if (!ms.length) {
+      elMembers.innerHTML = '<span class="pill">No members found</span>';
+      return;
+    }
+    var uid = myId();
+    var mineRole = roleOf(open.id);
+    elMembers.innerHTML = ms.map(function (m) {
+      var nm = m.username || 'Player';
+      var role = Number(m.role) || 0;
+      var acts = '';
+      if (mineRole === 5 && m.id !== uid) {
+        acts = '<span class="mact">' +
+          (role === 5 ? '<button type="button" data-role="4" data-uid="' + h(m.id) + '">Demote</button>' : '') +
+          (role === 4 ? '<button type="button" data-role="5" data-uid="' + h(m.id) + '">Promote</button>' : '') +
+          '<button type="button" class="danger" data-kick="' + h(m.id) + '">Remove</button>' +
+          '</span>';
+      }
+      return '<span class="pill">' + avHtml(nm, m.avatar || '', true) + h(nm) +
+        roleBadge(role) + acts + '</span>';
+    }).join('');
+  }
+
+  function refreshGroup(gid) {
+    if (!gid || typeof C.groupMembers !== 'function') return;
+    safe(function () { return C.groupMembers(gid); }).then(function (r) {
+      if (!r.ok) return;
+      var ms = (r.data) || [];
+      memberMap[gid] = ms;
+      cacheMyRole(gid, ms);
+      ms.forEach(function (p) { if (p && p.id) profs[p.id] = p; });
+      if (open && open.id === gid) {
+        open.count = ms.length;
+        open.sub = 'Group · ' + ms.length + ' member' + (ms.length === 1 ? '' : 's');
+        var chip = document.getElementById('memberChip');
+        if (chip) chip.textContent = open.count + ' member' + (open.count === 1 ? '' : 's') + ' ▾';
+        if (!elMembers.classList.contains('hidden')) renderMembers();
+        updateRoleChip();
+      }
+      renderThreads();
+    });
+  }
+
+  function changeRole(uid, role) {
+    if (!open || open.kind !== 'group') return;
+    if (typeof C.setGroupRole !== 'function') { toast('Role controls are unavailable', 'err'); return; }
+    var gid = open.id;
+    safe(function () { return C.setGroupRole(gid, uid, role); }).then(function (r) {
+      if (!r.ok) return;
+      var st = r.data;
+      if (st === 'ok') {
+        toast(role === 5 ? 'Promoted to R5' : 'Demoted to R4', 'ok');
+        refreshGroup(gid);
+      } else {
+        toast(statusText(st), 'err');
+      }
+    });
+  }
+
+  function memberName(gid, uid) {
+    var ms = memberMap[gid] || [];
+    for (var i = 0; i < ms.length; i++) {
+      if (ms[i] && ms[i].id === uid) return ms[i].username || 'Player';
+    }
+    return 'Player';
+  }
+
+  function removeMember(uid) {
+    if (!open || open.kind !== 'group') return;
+    if (typeof C.kickMember !== 'function') { toast('Remove is unavailable', 'err'); return; }
+    var gid = open.id;
+    var nm = memberName(gid, uid);
+    var sure = false;
+    try { sure = window.confirm('Remove ' + nm + ' from this group?'); } catch (e) { sure = false; }
+    if (!sure) return;
+    safe(function () { return C.kickMember(gid, uid); }).then(function (r) {
+      if (!r.ok) return;
+      var st = r.data;
+      if (st === 'ok') {
+        toast('Removed ' + nm, 'ok');
+        refreshGroup(gid);
+      } else {
+        toast(statusText(st), 'err');
+      }
+    });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        if (ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length);
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) resolve();
+        else reject(new Error('Copy failed — select the link manually'));
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function copyInvite() {
+    if (!open || open.kind !== 'group' || !open.code) return;
+    if (typeof C.groupInviteLink !== 'function') { toast('Invite links are unavailable', 'err'); return; }
+    var code = open.code;
+    safe(function () { return C.groupInviteLink(code); }).then(function (r) {
+      if (!r.ok) return;
+      var url = String(r.data == null ? '' : r.data);
+      if (!url) { toast('Could not build the group link', 'err'); return; }
+      safe(function () { return copyText(url); }).then(function (cr) {
+        if (!cr.ok) return;
+        toast('Group link copied — anyone with it can join', 'ok');
+      });
+    });
+  }
+
+  /* ---------- messages ---------- */
+  function nearBottom() {
+    return elMsgs.scrollHeight - elMsgs.scrollTop - elMsgs.clientHeight < 120;
+  }
+
+  function mergeRows(c, rows) {
+    var added = 0;
+    (rows || []).forEach(function (m) {
+      if (!m || m.id == null) return;
+      if (c.ids[m.id]) return;
+      c.ids[m.id] = 1;
+      c.items.push(m);
+      added++;
+    });
+    c.items.sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
+    return added;
+  }
+
+  function ensureSenders(t, items) {
+    if (t.kind !== 'group') return Promise.resolve();
+    var ids = [];
+    (items || []).forEach(function (m) {
+      if (m && m.sender && !profs[m.sender] && ids.indexOf(m.sender) === -1) ids.push(m.sender);
+    });
+    if (!ids.length) return Promise.resolve();
+    return safe(function () { return C.profilesByIds(ids); }).then(function (r) {
+      ((r && r.data) || []).forEach(function (p) { if (p && p.id) profs[p.id] = p; });
+    });
+  }
+
+  function loadHistory(t, reset) {
+    var c = cache[t.key];
+    if (!c) c = cache[t.key] = { items: [], ids: {}, lastId: null, loaded: false, busy: false };
+    if (c.busy) {
+      if (reset) {
+        setTimeout(function () {
+          if (open && open.key === t.key) loadHistory(t, true);
+        }, 400);
+      }
+      return;
+    }
+    c.busy = true;
+    var after = reset ? 0 : (c.lastId || 0);
+    safe(function () {
+      return t.kind === 'dm' ? C.listDM(t.id, after) : C.listGroupMessages(t.id, after);
+    }).then(function (r) {
+      c.busy = false;
+      if (!r.ok) return;
+      var rows = r.data || [];
+      if (reset) { c.items = []; c.ids = {}; }
+      var added = mergeRows(c, rows);
+      c.loaded = true;
+      if (rows.length) c.lastId = rows[rows.length - 1].id;
+      if (!c.lastId && c.items.length) c.lastId = c.items[c.items.length - 1].id;
+      markSeen(t.key, c.lastId);
+      if (!open || open.key !== t.key) return;
+      return ensureSenders(t, c.items).then(function () {
+        if (!open || open.key !== t.key) return;
+        if (reset || added || !c.items.length) renderMessages(c.items);
+      });
+    });
+  }
+
+  function pollOpen() {
+    if (!open || document.hidden) return;
+    var c = cache[open.key];
+    if (!c || !c.loaded) return;
+    loadHistory(open, false);
+  }
+
+  function renderMessages(items) {
+    if (!open) return;
+    if (items == null) {
+      elMsgs.innerHTML = '<div class="msg-empty"><span>Loading messages…</span></div>';
+      return;
+    }
+    var stick = forceScroll || nearBottom();
+    forceScroll = false;
+    if (!items.length) {
+      elMsgs.innerHTML = '<div class="msg-empty"><div class="big">👋</div>' +
+        '<b>No messages yet — say hi</b><span>Only the people in this chat can read it.</span></div>';
+      return;
+    }
+    var uid = myId();
+    elMsgs.innerHTML = items.map(function (m) {
+      var mine = m.sender === uid;
+      var sender = '';
+      if (!mine && open.kind === 'group') {
+        var p = profs[m.sender] || {};
+        sender = '<div class="sender">' + h(p.username || 'Player') + '</div>';
+      }
+      return '<div class="msg' + (mine ? ' mine' : '') + '">' + sender +
+        '<div class="bubble">' + h(m.body) + '</div>' +
+        '<div class="time">' + h(hhmm(m.created_at)) + '</div></div>';
+    }).join('');
+    if (stick) elMsgs.scrollTop = elMsgs.scrollHeight;
+  }
+
+  /* ---------- unread polling ---------- */
+  function scanUnread() {
+    if (document.hidden || scanning || !threads.length || !isReady()) return;
+    scanning = true;
+    var uid = myId();
+    var jobs = threads.map(function (t) {
+      var after = seen[t.key];
+      return safe(function () {
+        return t.kind === 'dm' ? C.listDM(t.id, after || 0) : C.listGroupMessages(t.id, after || 0);
+      }).then(function (r) {
+        if (!r.ok) return;
+        var rows = r.data || [];
+        if (!after) {
+          if (rows.length) { seen[t.key] = rows[rows.length - 1].id; writeSeen(); }
+          unread[t.key] = 0;
+        } else if (open && open.key === t.key) {
+          unread[t.key] = 0;
+        } else {
+          unread[t.key] = rows.filter(function (m) { return m.sender !== uid; }).length;
+        }
+      });
+    });
+    Promise.all(jobs).then(function () {
+      scanning = false;
+      if (booted) renderThreads();
+    });
+  }
+
+  /* ---------- timers ---------- */
+  function stopTimer(k) {
+    if (timers[k]) { clearInterval(timers[k]); timers[k] = null; }
+  }
+  function stopTimers() { stopTimer('open'); stopTimer('all'); }
+  function startOpenPoll() {
+    stopTimer('open');
+    timers.open = setInterval(pollOpen, 3000);
+  }
+  function startAllPoll() {
+    stopTimer('all');
+    timers.all = setInterval(scanUnread, 12000);
+  }
+
+  /* ---------- composer ---------- */
+  function updateComposer() {
+    var n = elInput.value.length;
+    elCount.textContent = n + ' / ' + MAXLEN;
+    elCount.className = n > MAXLEN ? 'over' : '';
+    elInput.disabled = !open;
+    elSend.disabled = !open || busySend || !elInput.value.trim() || n > MAXLEN;
+  }
+
+  function send() {
+    if (!open || busySend) return;
+    var t = open;
+    var body = elInput.value.trim();
+    if (!body) return;
+    if (body.length > MAXLEN) {
+      toast('Message is too long — max ' + MAXLEN + ' characters', 'err');
+      return;
+    }
+    busySend = true;
+    updateComposer();
+    safe(function () {
+      return t.kind === 'dm' ? C.sendDM(t.id, body) : C.sendGroupMessage(t.id, body);
+    }).then(function (r) {
+      busySend = false;
+      if (!r.ok) { updateComposer(); return; }
+      if (open && open.key === t.key) {
+        elInput.value = '';
+        updateComposer();
+        loadHistory(t, false);
+      } else {
+        updateComposer();
+      }
+    });
+  }
+
+  /* ---------- events ---------- */
+  elThreads.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-key]') : null;
+    if (btn) openThread(btn.getAttribute('data-key'));
+  });
+  elHead.addEventListener('click', function (e) {
+    var tg = e.target;
+    if (!tg || !tg.closest) return;
+    if (tg.closest('#backBtn')) { closeThread(); return; }
+    if (tg.closest('#inviteBtn')) { copyInvite(); return; }
+    if (tg.closest('#memberChip')) {
+      if (elMembers.classList.contains('hidden')) {
+        renderMembers();
+        elMembers.classList.remove('hidden');
+      } else {
+        elMembers.classList.add('hidden');
+      }
+    }
+  });
+  elMembers.addEventListener('click', function (e) {
+    var tg = e.target;
+    if (!tg || !tg.closest) return;
+    var roleBtn = tg.closest('[data-role]');
+    if (roleBtn) { changeRole(roleBtn.getAttribute('data-uid'), Number(roleBtn.getAttribute('data-role'))); return; }
+    var kickBtn = tg.closest('[data-kick]');
+    if (kickBtn) { removeMember(kickBtn.getAttribute('data-kick')); }
+  });
+  window.addEventListener('mesh-group-join', function () {
+    if (booted && loggedIn()) loadThreads();
+  });
+  elInput.addEventListener('input', updateComposer);
+  elInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  elSend.addEventListener('click', send);
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { stopTimers(); return; }
+    if (!booted || !loggedIn()) return;
+    startAllPoll();
+    if (open) { startOpenPoll(); loadHistory(open, false); }
+    scanUnread();
+  });
+
+  if (C && typeof C.onChange === 'function') {
+    try { C.onChange(function () { route(); }); } catch (e) {}
+  }
+
+  route();
+})();
+</script>
+</body>
+</html>

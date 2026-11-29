@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Candy Rush</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#07070f;color:#e9ecf8;display:flex;
+    align-items:center;justify-content:center;font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
+  #wrap{position:relative;width:max-content;height:max-content;max-width:none;max-height:none}
+  #cv{display:block;width:100%;height:100%;touch-action:none;cursor:pointer;border-radius:14px}
+  .chip{position:fixed;top:14px;padding:8px 13px;border-radius:10px;background:rgba(8,8,18,.72);
+    border:1px solid rgba(255,255,255,.16);color:#fff;font:700 13px "Segoe UI",system-ui,sans-serif;
+    text-decoration:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);z-index:20;
+    display:flex;align-items:center;gap:6px;user-select:none}
+  .chip:hover{border-color:rgba(255,107,157,.6)}
+  #chipL{left:14px} #chipR{right:14px;color:#ffd93d} #chipR span{color:#8b93b5;font-weight:600}
+</style>
+</head>
+<body>
+<a class="chip" id="chipL" href="index.html">← Hive</a>
+<a class="chip" id="chipR"><span>Player</span><b id="pname">Guest</b></a>
+<div id="wrap"><canvas id="cv" width="400" height="600"></canvas></div>
+<script>
+"use strict";
+
+/* ---------------- setup / constants ---------------- */
+var W = 400, H = 600;
+var cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+var PINK = "#ff6b9d", TEAL = "#4ecdc4", GOLD = "#ffd93d", PURPLE = "#a78bfa",
+    GREEN = "#7dffb0", TEXT = "#e9ecf8", MUTED = "#8b93b5";
+var TYPES = [PINK, TEAL, GOLD, PURPLE, GREEN];
+var COLS = 8, ROWS = 8, CELL = 40, BX = 40, BY = 150, BW = COLS * CELL, BH = ROWS * CELL;
+var P_NORMAL = 0, P_STRIPE_H = 1, P_STRIPE_V = 2, P_BOMB = 3;
+var STATE = { MENU: 0, PLAY: 1, OVER: 2 };
+
+(function () {
+  try {
+    var raw = localStorage.getItem("meshkat.profile");
+    if (!raw) return;
+    var p = JSON.parse(raw);
+    if (p && p.name && String(p.name).trim()) {
+      document.getElementById("pname").textContent = String(p.name).trim().slice(0, 14);
+    }
+  } catch (e) {}
+})();
+
+/* ---------------- audio ---------------- */
+var actx = null;
+function ac() {
+  if (!actx) {
+    try {
+      var A = window.AudioContext || window.webkitAudioContext;
+      if (A) actx = new A();
+    } catch (e) { actx = null; }
+  }
+  return actx;
+}
+function sfx(f1, f2, type, dur, vol) {
+  try {
+    var a = ac();
+    if (!a) return;
+    if (a.state === "suspended") a.resume();
+    var o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+    o.type = type || "sine";
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 && f2 !== f1) o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol == null ? 0.1 : vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+
+/* ---------------- math helpers ---------------- */
+function rnd(n) { return Math.floor(Math.random() * n); }
+function rndF(a, b) { return a + Math.random() * (b - a); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function easeOut(t) { return 1 - (1 - t) * (1 - t); }
+function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function shade(hex, amt) {
+  var n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  if (amt > 0) { r += (255 - r) * amt; g += (255 - g) * amt; b += (255 - b) * amt; }
+  else { r *= 1 + amt; g *= 1 + amt; b *= 1 + amt; }
+  return "rgb(" + Math.round(r) + "," + Math.round(g) + "," + Math.round(b) + ")";
+}
+function hexA(hex, a) {
+  var n = parseInt(hex.slice(1), 16);
+  return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+}
+
+/* ---------------- storage ---------------- */
+function loadRecords() {
+  try { var r = JSON.parse(localStorage.getItem("meshkat.records") || "[]"); return Array.isArray(r) ? r : []; }
+  catch (e) { return []; }
+}
+function bestScore() {
+  var r = loadRecords(), b = 0;
+  for (var i = 0; i < r.length; i++) {
+    if (r[i] && r[i].game === "candyrush" && typeof r[i].score === "number" && r[i].score > b) b = r[i].score;
+  }
+  return b;
+}
+function saveRecord(sc, dur) {
+  if (!(sc > 0)) return;
+  try {
+    var recs = loadRecords();
+    recs.push({ game: "candyrush", score: sc, gems: 0, map: "candy", mapName: "Sugar Kingdom",
+      ts: Date.now(), duration: Math.max(1, Math.round(dur)) });
+    recs.sort(function (a, b) { return (b.score || 0) - (a.score || 0); });
+    if (recs.length > 60) recs = recs.slice(0, 60);
+    localStorage.setItem("meshkat.records", JSON.stringify(recs));
+  } catch (e) {}
+  try {
+    var t = JSON.parse(localStorage.getItem("meshkat.totals") || "{}") || {};
+    localStorage.setItem("meshkat.totals", JSON.stringify({ runs: (t.runs || 0) + 1, gems: (t.gems || 0) + 0 }));
+  } catch (e) {}
+}
+
+/* ---------------- state ---------------- */
+var state = STATE.MENU;
+var grid = [], uid = 1;
+var score = 0, moves = 0, level = 1, target = 0, targetBase = 0, combo = 0, maxCombo = 0;
+var startTime = 0, runDuration = 0;
+var sel = null, drag = null, busy = false;
+var particles = [], floaters = [], popups = [], clears = [], tweens = [];
+var shake = 0, shakeMag = 0;
+var timeNow = 0, last = 0;
+
+function newCandy(type, special) {
+  return { type: type == null ? rnd(5) : type, special: special || P_NORMAL, id: uid++,
+    sc: 1, ox: 0, oy: 0 };
+}
+
+function makeGrid() {
+  grid = [];
+  for (var r = 0; r < ROWS; r++) {
+    grid[r] = [];
+    for (var c = 0; c < COLS; c++) {
+      var t, guard = 0;
+      do { t = rnd(5); guard++; }
+      while (guard < 60 && (
+        (c >= 2 && grid[r][c - 1] && grid[r][c - 2] && grid[r][c - 1].type === t && grid[r][c - 2].type === t) ||
+        (r >= 2 && grid[r - 1][c] && grid[r - 2][c] && grid[r - 1][c].type === t && grid[r - 2][c].type === t)));
+      grid[r][c] = newCandy(t, P_NORMAL);
+    }
+  }
+  if (!hasMove()) reshuffleAll();
+}
+
+/* ---------------- match detection ---------------- */
+function findMatches() {
+  var groups = [], any = false;
+  for (var r = 0; r < ROWS; r++) {
+    var run = 1;
+    for (var c = 1; c <= COLS; c++) {
+      var same = c < COLS && grid[r][c] && grid[r][c - 1] && grid[r][c].type === grid[r][c - 1].type;
+      if (same) run++;
+      else {
+        if (run >= 3) {
+          var cells = [];
+          for (var k = c - run; k < c; k++) cells.push([r, k]);
+          groups.push({ cells: cells, horiz: true, len: run }); any = true;
+        }
+        run = 1;
+      }
+    }
+  }
+  for (var c2 = 0; c2 < COLS; c2++) {
+    var run2 = 1;
+    for (var r2 = 1; r2 <= ROWS; r2++) {
+      var same2 = r2 < ROWS && grid[r2][c2] && grid[r2 - 1][c2] && grid[r2][c2].type === grid[r2 - 1][c2].type;
+      if (same2) run2++;
+      else {
+        if (run2 >= 3) {
+          var cells2 = [];
+          for (var k2 = r2 - run2; k2 < r2; k2++) cells2.push([k2, c2]);
+          groups.push({ cells: cells2, horiz: false, len: run2 }); any = true;
+        }
+        run2 = 1;
+      }
+    }
+  }
+  return { groups: groups, any: any };
+}
+
+function resolveMatches(m) {
+  var toClear = {}, spawns = [], i, j;
+  function add(r, c) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS || !grid[r][c]) return;
+    toClear[r + "," + c] = true;
+  }
+  for (i = 0; i < m.groups.length; i++) {
+    var g = m.groups[i], type = null;
+    for (j = 0; j < g.cells.length; j++) {
+      var gc = grid[g.cells[j][0]][g.cells[j][1]];
+      if (gc) { type = gc.type; break; }
+    }
+    var sp = P_NORMAL;
+    if (g.len >= 5) sp = P_BOMB;
+    else if (g.len === 4) sp = g.horiz ? P_STRIPE_V : P_STRIPE_H;
+    if (sp !== P_NORMAL) {
+      var mid = g.cells[Math.floor(g.cells.length / 2)];
+      spawns.push({ r: mid[0], c: mid[1], type: type, special: sp });
+    }
+    for (j = 0; j < g.cells.length; j++) add(g.cells[j][0], g.cells[j][1]);
+  }
+  // L / T shapes: a cell shared by a horizontal and a vertical run makes a bomb
+  var inH = {}, inV = {};
+  for (i = 0; i < m.groups.length; i++) {
+    var gg = m.groups[i], map = gg.horiz ? inH : inV;
+    for (j = 0; j < gg.cells.length; j++) map[gg.cells[j][0] + "," + gg.cells[j][1]] = true;
+  }
+  for (var kk in inH) {
+    if (!inV[kk]) continue;
+    var pr = parseInt(kk.split(",")[0], 10), pc = parseInt(kk.split(",")[1], 10);
+    if (grid[pr][pc]) spawns.push({ r: pr, c: pc, type: grid[pr][pc].type, special: P_BOMB });
+  }
+  return { toClear: toClear, spawns: spawns };
+}
+
+/* add blast cells of every special inside a clear set (mutates toClear) */
+function expandSpecials(toClear) {
+  function add(r, c) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS || !grid[r] || !grid[r][c]) return;
+    toClear[r + "," + c] = true;
+  }
+  var queue = [], k;
+  for (k in toClear) {
+    var a = k.split(","), r0 = +a[0], c0 = +a[1];
+    if (grid[r0] && grid[r0][c0] && grid[r0][c0].special !== P_NORMAL) queue.push([r0, c0]);
+  }
+  var seen = {};
+  while (queue.length) {
+    var cur = queue.shift(), r = cur[0], c = cur[1], key = r + "," + c;
+    if (seen[key]) continue;
+    var cd = grid[r] && grid[r][c];
+    if (!cd) continue;
+    seen[key] = true;
+    var cx, ry;
+    if (cd.special === P_STRIPE_H) {
+      for (cx = 0; cx < COLS; cx++) if (grid[r][cx]) { if (!toClear[r + "," + cx]) queue.push([r, cx]); add(r, cx); }
+    } else if (cd.special === P_STRIPE_V) {
+      for (ry = 0; ry < ROWS; ry++) if (grid[ry][c]) { if (!toClear[ry + "," + c]) queue.push([ry, c]); add(ry, c); }
+    } else if (cd.special === P_BOMB) {
+      for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+        var nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && grid[nr][nc]) {
+          if (!toClear[nr + "," + nc]) queue.push([nr, nc]);
+          add(nr, nc);
+        }
+      }
+    }
+  }
+  return seen;
+}
+
+/* ---------------- swap rules ---------------- */
+function swapCells(r1, c1, r2, c2) {
+  var t = grid[r1][c1]; grid[r1][c1] = grid[r2][c2]; grid[r2][c2] = t;
+}
+function wouldMatchAt(r, c) {
+  var cd = grid[r][c];
+  if (!cd) return false;
+  var t = cd.type, cnt = 1, x, y;
+  for (x = c - 1; x >= 0 && grid[r][x] && grid[r][x].type === t; x--) cnt++;
+  for (x = c + 1; x < COLS && grid[r][x] && grid[r][x].type === t; x++) cnt++;
+  if (cnt >= 3) return true;
+  cnt = 1;
+  for (y = r - 1; y >= 0 && grid[y][c] && grid[y][c].type === t; y--) cnt++;
+  for (y = r + 1; y < ROWS && grid[y][c] && grid[y][c].type === t; y++) cnt++;
+  return cnt >= 3;
+}
+function isSwapValid(r1, c1, r2, c2) {
+  if (!grid[r1] || !grid[r2] || !grid[r1][c1] || !grid[r2][c2]) return false;
+  var a = grid[r1][c1], b = grid[r2][c2];
+  if (a.special !== P_NORMAL || b.special !== P_NORMAL) return true;
+  if (a.type === b.type) return false;
+  swapCells(r1, c1, r2, c2);
+  var ok = wouldMatchAt(r1, c1) || wouldMatchAt(r2, c2);
+  swapCells(r1, c1, r2, c2);
+  return ok;
+}
+function hasMove() {
+  for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+    if (!grid[r][c]) continue;
+    if (grid[r][c].special !== P_NORMAL) return true;
+    if (c + 1 < COLS && grid[r][c + 1] && grid[r][c + 1].special !== P_NORMAL) return true;
+    if (r + 1 < ROWS && grid[r + 1][c] && grid[r + 1][c].special !== P_NORMAL) return true;
+    if (c + 1 < COLS && grid[r][c + 1] && isSwapValid(r, c, r, c + 1)) return true;
+    if (r + 1 < ROWS && grid[r + 1][c] && isSwapValid(r, c, r + 1, c)) return true;
+  }
+  return false;
+}
+function reshuffleAll() {
+  var guard = 0, flat, i, r, c, tmp;
+  do {
+    flat = [];
+    for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) if (grid[r][c]) flat.push(grid[r][c]);
+    for (i = flat.length - 1; i > 0; i--) { tmp = flat[i]; var j = rnd(i + 1); flat[i] = flat[j]; flat[j] = tmp; }
+    var idx = 0;
+    for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) grid[r][c] = flat[idx++];
+    guard++;
+  } while (guard < 40 && (findMatches().any || !hasMove()));
+  for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) if (grid[r][c]) grid[r][c].sc = 0.6;
+  sfx(320, 520, "triangle", 0.16, 0.07);
+  addPopup("SHUFFLE", BX + BW / 2, BY + BH / 2, PURPLE);
+}
+
+/* ---------------- run / levels ---------------- */
+function levelTarget(lv) { return 700 + (lv - 1) * 450; }
+
+function startRun() {
+  score = 0; level = 1; targetBase = 0; target = levelTarget(1); moves = 20; combo = 0; maxCombo = 0;
+  particles.length = 0; floaters.length = 0; popups.length = 0; clears.length = 0; tweens.length = 0;
+  sel = null; drag = null; busy = false; shake = 0;
+  startTime = Date.now();
+  makeGrid(); state = STATE.PLAY;
+  sfx(420, 720, "triangle", 0.18, 0.1);
+}
+function gameOver() {
+  runDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+  saveRecord(score, runDuration); state = STATE.OVER;
+  sfx(420, 150, "sawtooth", 0.5, 0.1);
+  for (var i = 0; i < 26; i++) spawnParticle(BX + BW / 2 + rndF(-120, 120), BY + BH / 2 + rndF(-120, 120), TYPES[rnd(5)]);
+}
+
+/* ---------------- juice ---------------- */
+function spawnParticle(x, y, color) {
+  if (particles.length > 260) return;
+  particles.push({ x: x, y: y, vx: rndF(-2.4, 2.4), vy: rndF(-3.6, -0.4), g: rndF(0.08, 0.2),
+    life: 1, decay: rndF(0.014, 0.03), size: rndF(2, 5.2), color: color,
+    rot: rndF(0, 6.28), vr: rndF(-0.2, 0.2) });
+}
+function burst(r, c, type) {
+  var x = BX + c * CELL + CELL / 2, y = BY + r * CELL + CELL / 2, col = TYPES[type] || PINK;
+  for (var i = 0; i < 9; i++) spawnParticle(x, y, col);
+}
+function addFloat(text, x, y, color) {
+  floaters.push({ text: text, x: x, y: y, life: 1, color: color || GOLD, vy: -0.7 });
+}
+function addPopup(text, x, y, color) {
+  popups.push({ text: text, x: x, y: y, life: 1, color: color || TEXT, scale: 0.42 });
+}
+
+/* ---------------- input ---------------- */
+function canvasPos(e) {
+  var rc = cv.getBoundingClientRect();
+  var cx = (e.touches && e.touches.length) ? e.touches[0].clientX : e.clientX;
+  var cy = (e.touches && e.touches.length) ? e.touches[0].clientY : e.clientY;
+  return { x: (cx - rc.left) * (W / rc.width), y: (cy - rc.top) * (H / rc.height) };
+}
+function cellAt(x, y) {
+  if (x < BX || x >= BX + BW || y < BY || y >= BY + BH) return null;
+  var c = Math.floor((x - BX) / CELL), r = Math.floor((y - BY) / CELL);
+  return (r >= 0 && r < ROWS && c >= 0 && c < COLS) ? { r: r, c: c } : null;
+}
+function adjacent(a, b) { return Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1; }
+
+function onDown(x, y) {
+  if (state === STATE.MENU) { startRun(); return; }
+  if (state === STATE.OVER) { if (y > 358 && y < 424) startRun(); return; }
+  if (busy) return;
+  var cell = cellAt(x, y);
+  if (!cell) { sel = null; return; }
+  if (sel && adjacent(sel, cell)) { trySwap(sel, cell); sel = null; drag = null; return; }
+  if (sel && sel.r === cell.r && sel.c === cell.c) { sel = null; return; }
+  sel = cell;
+  drag = { r: cell.r, c: cell.c, x: x, y: y, active: false };
+  sfx(560, 620, "sine", 0.05, 0.05);
+}
+function onMove(x, y) {
+  if (!drag || busy) return;
+  var dx = x - drag.x, dy = y - drag.y;
+  if (Math.abs(dx) + Math.abs(dy) > 12) drag.active = true;
+  if (!drag.active || (Math.abs(dx) < 18 && Math.abs(dy) < 18)) return;
+  var horiz = Math.abs(dx) > Math.abs(dy);
+  var nr = drag.r + (horiz ? 0 : (dy > 0 ? 1 : -1));
+  var nc = drag.c + (horiz ? (dx > 0 ? 1 : -1) : 0);
+  if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) trySwap({ r: drag.r, c: drag.c }, { r: nr, c: nc });
+  drag = null; sel = null;
+}
+
+cv.addEventListener("mousedown", function (e) { e.preventDefault(); var p = canvasPos(e); onDown(p.x, p.y); });
+cv.addEventListener("mousemove", function (e) { var p = canvasPos(e); onMove(p.x, p.y); });
+window.addEventListener("mouseup", function () { drag = null; });
+cv.addEventListener("touchstart", function (e) { e.preventDefault(); var p = canvasPos(e); onDown(p.x, p.y); }, { passive: false });
+cv.addEventListener("touchmove", function (e) { e.preventDefault(); var p = canvasPos(e); onMove(p.x, p.y); }, { passive: false });
+window.addEventListener("touchend", function () { drag = null; });
+
+window.addEventListener("keydown", function (e) {
+  if (state !== STATE.PLAY) {
+    if (e.key === "Enter" || e.key === " " || e.key === "r" || e.key === "R") startRun();
+  }
+});
+
+/* ---------------- swap animation ---------------- */
+function trySwap(a, b) {
+  if (busy) return;
+  if (!isSwapValid(a.r, a.c, b.r, b.c)) {
+    sfx(220, 150, "square", 0.1, 0.05);
+    shake = 0.16; shakeMag = 2.5;
+    var ca = grid[a.r][a.c], cb = grid[b.r][b.c];
+    if (ca) ca.ox = (b.c - a.c) * 7;
+    if (cb) cb.ox = (a.c - b.c) * 7;
+    setTimeout(function () { if (ca) ca.ox = 0; if (cb) cb.ox = 0; }, 150);
+    return;
+  }
+  busy = true;
+  var ar = a.r, ac = a.c, br = b.r, bc = b.c;
+  var from = grid[ar][ac], to = grid[br][bc];
+  from.ox = (ac - bc) * CELL; from.oy = (ar - br) * CELL;
+  to.ox = (bc - ac) * CELL; to.oy = (br - ar) * CELL;
+  swapCells(ar, ac, br, bc);
+
+  var t0 = performance.now(), dur = 150;
+  (function step() {
+    var t = clamp((performance.now() - t0) / dur, 0, 1), e = easeOut(t), inv = 1 - e;
+    from.ox = (ac - bc) * CELL * inv; from.oy = (ar - br) * CELL * inv;
+    to.ox = (bc - ac) * CELL * inv; to.oy = (br - ar) * CELL * inv;
+    if (t < 1) { requestAnimationFrame(step); return; }
+    from.ox = 0; from.oy = 0; to.ox = 0; to.oy = 0;
+    moves--; combo = 0;
+    sfx(520, 700, "sine", 0.08, 0.07);
+    var forced = [];
+    if (grid[ar][ac] && grid[ar][ac].special !== P_NORMAL) forced.push({ r: ar, c: ac });
+    if (grid[br][bc] && grid[br][bc].special !== P_NORMAL) forced.push({ r: br, c: bc });
+    if (forced.length) specialBlast(forced, 1);
+    else cascade(1);
+  })();
+}
+
+/* ---------------- cascade ---------------- */
+function cascade(chain) {
+  var m = findMatches();
+  if (!m.any) { afterCascade(chain); return; }
+  var res = resolveMatches(m), keys = Object.keys(res.toClear);
+  if (!keys.length) { afterCascade(chain); return; }
+  applyClear(keys, res.spawns, chain);
+}
+
+function specialBlast(cells, chain) {
+  var toClear = {};
+  for (var i = 0; i < cells.length; i++) {
+    var r = cells[i].r, c = cells[i].c;
+    if (grid[r] && grid[r][c]) toClear[r + "," + c] = true;
+  }
+  if (!Object.keys(toClear).length) { afterCascade(chain); return; }
+  expandSpecials(toClear);
+  applyClear(Object.keys(toClear), [], chain);
+}
+
+function applyClear(keys, spawns, chain) {
+  combo = chain;
+  if (chain > maxCombo) maxCombo = chain;
+  var hasSpecial = false, clearList = [], i;
+  for (i = 0; i < keys.length; i++) {
+    var parts = keys[i].split(","), pr = +parts[0], pc = +parts[1];
+    var cd = grid[pr] ? grid[pr][pc] : null;
+    if (!cd) continue;
+    if (cd.special !== P_NORMAL) hasSpecial = true;
+    clearList.push({ r: pr, c: pc, cd: cd });
+    burst(pr, pc, cd.type);
+  }
+  if (!clearList.length) { afterCascade(chain); return; }
+
+  var gained = Math.round(clearList.length * 30 * (1 + (chain - 1) * 0.5));
+  score += gained;
+  var mid = clearList[Math.floor(clearList.length / 2)];
+  addFloat("+" + gained, BX + mid.c * CELL + CELL / 2, BY + mid.r * CELL, GOLD);
+
+  var cx = BX + BW / 2, cy = BY + BH / 2;
+  if (chain >= 2) {
+    addPopup("COMBO x" + chain, cx, BY + 44, PINK);
+    sfx(600 + chain * 90, 900 + chain * 110, "triangle", 0.16, 0.09);
+  } else sfx(500, 640, "sine", 0.1, 0.07);
+
+  if (hasSpecial) {
+    shake = 0.5; shakeMag = 8;
+    sfx(140, 60, "sawtooth", 0.28, 0.11);
+    for (i = 0; i < 16; i++) spawnParticle(cx + rndF(-140, 140), cy + rndF(-140, 140), GOLD);
+  }
+  for (i = 0; i < clearList.length; i++) {
+    var cl = clearList[i];
+    clears.push({ x: BX + cl.c * CELL, y: BY + cl.r * CELL, type: cl.cd.type, special: cl.cd.special, t: 0, dur: 0.26 });
+    grid[cl.r][cl.c] = null;
+  }
+  for (i = 0; i < spawns.length; i++) {
+    var s = spawns[i];
+    if (grid[s.r][s.c] !== null) continue;
+    var nc = newCandy(s.type, s.special);
+    nc.sc = 0.2; grid[s.r][s.c] = nc;
+    addPopup(s.special === P_BOMB ? "BOMB!" : "STRIPED!", BX + s.c * CELL + CELL / 2, BY + s.r * CELL,
+      s.special === P_BOMB ? PURPLE : TEAL);
+    sfx(s.special === P_BOMB ? 300 : 660, s.special === P_BOMB ? 620 : 990, "square", 0.16, 0.08);
+  }
+  dropAndFill();
+  setTimeout(function () {
+    if (state === STATE.PLAY) cascade(chain + 1);
+  }, 340 + Math.min(160, clearList.length * 5));
+}
+
+function addTween(cd, fromY) {
+  var dist = Math.abs(fromY);
+  if (dist < 1) { cd.oy = 0; return; }
+  tweens.push({ cd: cd, from: fromY, t: 0, dur: clamp(0.09 + dist * 0.0009, 0.09, 0.3) });
+}
+function dropAndFill() {
+  for (var c = 0; c < COLS; c++) {
+    var write = ROWS - 1;
+    for (var r = ROWS - 1; r >= 0; r--) {
+      if (!grid[r][c]) continue;
+      if (write !== r) {
+        grid[write][c] = grid[r][c];
+        grid[r][c] = null;
+        grid[write][c].oy = (r - write) * CELL;
+        addTween(grid[write][c], grid[write][c].oy);
+      }
+      write--;
+    }
+    var spawnCount = write + 1;
+    for (var k = 0; k <= write; k++) {
+      var nc = newCandy(rnd(5), P_NORMAL);
+      nc.oy = -spawnCount * CELL;
+      grid[k][c] = nc;
+      addTween(nc, nc.oy);
+    }
+  }
+}
+
+function afterCascade(chain) {
+  if (score - targetBase >= target) {
+    level++;
+    targetBase = score;
+    target = levelTarget(level);
+    moves = 20;
+    addPopup("LEVEL " + level + "!", BX + BW / 2, BY + BH / 2 - 18, GOLD);
+    addPopup("LEVEL UP", BX + BW / 2, BY + 30, GREEN);
+    sfx(520, 880, "triangle", 0.25, 0.11);
+    for (var i = 0; i < 40; i++) spawnParticle(BX + rndF(0, BW), BY + rndF(0, BH), TYPES[rnd(5)]);
+    shake = 0.45; shakeMag = 6;
+    setTimeout(function () {
+      if (state !== STATE.PLAY) return;
+      if (!hasMove()) reshuffleAll();
+      busy = false;
+    }, 420);
+    return;
+  }
+  if (moves <= 0) { busy = false; gameOver(); return; }
+  if (!hasMove()) reshuffleAll();
+  busy = false;
+}
+
+/* ---------------- drawing: candy shapes ---------------- */
+function rrect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function gloss(x, y, rx, ry, rot, al) {
+  ctx.fillStyle = "rgba(255,255,255," + al + ")";
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, 6.2832); ctx.fill();
+}
+function candyRound(col) {
+  var g = ctx.createRadialGradient(-4, -5, 1, 0, 0, 15);
+  g.addColorStop(0, shade(col, 0.55)); g.addColorStop(0.55, col); g.addColorStop(1, shade(col, -0.34));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 13, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.26)"; ctx.lineWidth = 1.2; ctx.stroke();
+  gloss(-4.2, -5, 4.4, 2.9, -0.6, 0.55);
+}
+function candyWrap(col) {
+  var g = ctx.createLinearGradient(-12, -12, 12, 12);
+  g.addColorStop(0, shade(col, 0.5)); g.addColorStop(0.5, col); g.addColorStop(1, shade(col, -0.38));
+  ctx.fillStyle = g; rrect(-10, -10, 20, 20, 4); ctx.fill();
+  ctx.fillStyle = shade(col, -0.16);
+  ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(-9, -5); ctx.lineTo(-9, 5); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(9, -5); ctx.lineTo(9, 5); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.lineWidth = 1.1;
+  rrect(-10, -10, 20, 20, 4); ctx.stroke();
+  gloss(-3.5, -5, 3.6, 2.2, -0.5, 0.45);
+}
+function candyStripe(col) {
+  var g = ctx.createRadialGradient(-3, -4, 1, 0, 0, 14), i;
+  g.addColorStop(0, shade(col, 0.5)); g.addColorStop(0.6, col); g.addColorStop(1, shade(col, -0.36));
+  ctx.fillStyle = g; rrect(-11, -11, 22, 22, 7); ctx.fill();
+  ctx.save(); rrect(-11, -11, 22, 22, 7); ctx.clip();
+  ctx.strokeStyle = "rgba(255,255,255,.48)"; ctx.lineWidth = 2.6;
+  for (i = -22; i < 22; i += 7) {
+    ctx.beginPath(); ctx.moveTo(i, -14); ctx.lineTo(i + 12, 14); ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.lineWidth = 1.1;
+  rrect(-11, -11, 22, 22, 7); ctx.stroke();
+  gloss(-3.5, -5.5, 3.4, 2, -0.5, 0.4);
+}
+function candyStar(col) {
+  var g = ctx.createRadialGradient(0, -2, 1, 0, 0, 16), i;
+  g.addColorStop(0, shade(col, 0.6)); g.addColorStop(0.55, col); g.addColorStop(1, shade(col, -0.35));
+  ctx.fillStyle = g; ctx.beginPath();
+  for (i = 0; i < 10; i++) {
+    var ang = -Math.PI / 2 + (i * Math.PI) / 5, rad = (i % 2 === 0) ? 13.5 : 6.2;
+    if (i === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+    else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.34)"; ctx.lineWidth = 1.1; ctx.stroke();
+  gloss(-2.5, -5, 2.8, 1.8, -0.5, 0.5);
+}
+function candyHeart(col) {
+  var g = ctx.createRadialGradient(-2, -3, 1, 0, 0, 15);
+  g.addColorStop(0, shade(col, 0.55)); g.addColorStop(0.55, col); g.addColorStop(1, shade(col, -0.36));
+  ctx.fillStyle = g; ctx.beginPath();
+  ctx.moveTo(0, 11);
+  ctx.bezierCurveTo(-14, 0, -8, -12, 0, -5);
+  ctx.bezierCurveTo(8, -12, 14, 0, 0, 11);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.lineWidth = 1.1; ctx.stroke();
+  gloss(-4.6, -4.5, 3, 1.9, -0.7, 0.5);
+}
+function drawCandyShape(type, special, sc) {
+  ctx.save();
+  ctx.scale(sc, sc);
+  switch (type % 5) {
+    case 0: candyRound(TYPES[type]); break;
+    case 1: candyWrap(TYPES[type]); break;
+    case 2: candyStripe(TYPES[type]); break;
+    case 3: candyStar(TYPES[type]); break;
+    default: candyHeart(TYPES[type]);
+  }
+  if (special === P_STRIPE_H || special === P_STRIPE_V) {
+    ctx.strokeStyle = "rgba(255,255,255,.92)"; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    if (special === P_STRIPE_H) { ctx.moveTo(-11, 0); ctx.lineTo(11, 0); }
+    else { ctx.moveTo(0, -11); ctx.lineTo(0, 11); }
+    ctx.stroke();
+  } else if (special === P_BOMB) {
+    ctx.fillStyle = "rgba(255,255,255,.92)";
+    ctx.beginPath(); ctx.arc(0, 0, 4.4, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = PURPLE; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, 0, 7.6, 0, 6.2832); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBackground() {
+  var g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#130b20"); g.addColorStop(0.45, "#0b0b18"); g.addColorStop(1, "#07070f");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  var t = timeNow * 0.0003, cols = [PINK, PURPLE, TEAL], i;
+  for (i = 0; i < 3; i++) {
+    var bx = W * (0.3 + 0.4 * Math.sin(t + i * 2.1));
+    var by = H * (0.3 + 0.35 * Math.cos(t * 0.8 + i * 1.7));
+    var rg = ctx.createRadialGradient(bx, by, 0, bx, by, 190);
+    rg.addColorStop(0, hexA(cols[i], 0.1)); rg.addColorStop(1, hexA(cols[i], 0));
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+  }
+  for (i = 0; i < 46; i++) {
+    var tw = 0.35 + 0.35 * Math.sin(timeNow * 0.0016 + i);
+    ctx.fillStyle = "rgba(233,236,248," + (0.1 + tw * 0.22) + ")";
+    ctx.fillRect((i * 137.5) % W, (i * 241.7) % H, 1.6, 1.6);
+  }
+}
+
+function drawHUD() {
+  ctx.textAlign = "left";
+  ctx.font = "800 21px Segoe UI,system-ui,sans-serif";
+  var tg = ctx.createLinearGradient(40, 0, 220, 0);
+  tg.addColorStop(0, PINK); tg.addColorStop(0.5, GOLD); tg.addColorStop(1, TEAL);
+  ctx.fillStyle = tg; ctx.fillText("CANDY RUSH", 40, 74);
+  ctx.font = "600 10px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = MUTED;
+  ctx.fillText("MATCH 3 · SUGAR KINGDOM", 40, 90);
+
+  ctx.textAlign = "right";
+  ctx.font = "700 10px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = MUTED;
+  ctx.fillText("SCORE", W - 40, 58);
+  ctx.font = "800 24px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = TEXT;
+  ctx.fillText(String(score), W - 40, 82);
+
+  ctx.textAlign = "left";
+  var py = 112;
+  ctx.fillStyle = "rgba(167,139,250,.14)"; rrect(40, py - 12, 92, 24, 8); ctx.fill();
+  ctx.strokeStyle = hexA(PURPLE, 0.45); ctx.lineWidth = 1; rrect(40, py - 12, 92, 24, 8); ctx.stroke();
+  ctx.font = "700 11px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = PURPLE;
+  ctx.fillText("LEVEL " + level, 52, py + 4);
+
+  var low = moves <= 5;
+  ctx.fillStyle = low ? "rgba(255,107,157,.2)" : "rgba(78,205,196,.12)";
+  rrect(142, py - 12, 92, 24, 8); ctx.fill();
+  ctx.strokeStyle = low ? hexA(PINK, 0.6) : hexA(TEAL, 0.4);
+  rrect(142, py - 12, 92, 24, 8); ctx.stroke();
+  ctx.fillStyle = low ? PINK : TEAL;
+  ctx.fillText("MOVES " + Math.max(0, moves), 152, py + 4);
+
+  var prog = score - targetBase, pct = clamp(prog / target, 0, 1);
+  var bx = 40, by = 132, bw = BW, bh = 9;
+  ctx.fillStyle = "rgba(255,255,255,.07)"; rrect(bx, by, bw, bh, 4.5); ctx.fill();
+  var pg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+  pg.addColorStop(0, PINK); pg.addColorStop(0.6, GOLD); pg.addColorStop(1, GREEN);
+  ctx.fillStyle = pg;
+  if (pct > 0) { rrect(bx, by, Math.max(7, bw * pct), bh, 4.5); ctx.fill(); }
+
+  ctx.font = "700 9px Segoe UI,system-ui,sans-serif";
+  ctx.fillStyle = MUTED; ctx.fillText("TARGET", bx, by - 4);
+  ctx.textAlign = "right";
+  ctx.fillText(Math.min(prog, target) + " / " + target, bx + bw, by - 4);
+}
+
+function drawBoard() {
+  var bg = ctx.createLinearGradient(BX, BY, BX + BW, BY + BH);
+  bg.addColorStop(0, "rgba(167,139,250,.10)");
+  bg.addColorStop(0.5, "rgba(78,205,196,.05)");
+  bg.addColorStop(1, "rgba(255,107,157,.08)");
+  ctx.fillStyle = bg; rrect(BX - 6, BY - 6, BW + 12, BH + 12, 14); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.1)"; ctx.lineWidth = 1;
+  rrect(BX - 6, BY - 6, BW + 12, BH + 12, 14); ctx.stroke();
+
+  for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+    ctx.fillStyle = (r + c) % 2 === 0 ? "rgba(255,255,255,.03)" : "rgba(255,255,255,.012)";
+    ctx.fillRect(BX + c * CELL, BY + r * CELL, CELL, CELL);
+  }
+  if (sel && state === STATE.PLAY) {
+    var sx = BX + sel.c * CELL, sy = BY + sel.r * CELL;
+    var pulse = 0.55 + 0.45 * Math.sin(timeNow * 0.008);
+    ctx.strokeStyle = "rgba(255,217,61," + pulse + ")"; ctx.lineWidth = 2.5;
+    rrect(sx + 2, sy + 2, CELL - 4, CELL - 4, 8); ctx.stroke();
+    ctx.fillStyle = "rgba(255,217,61,.1)"; rrect(sx + 2, sy + 2, CELL - 4, CELL - 4, 8); ctx.fill();
+  }
+}
+
+function drawCandies() {
+  for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+    var cd = grid[r][c];
+    if (!cd) continue;
+    if (cd.sc < 1) cd.sc = Math.min(1, cd.sc + 0.06);
+    ctx.save();
+    ctx.translate(BX + c * CELL + CELL / 2 + cd.ox, BY + r * CELL + CELL / 2 + cd.oy);
+    if (cd.special !== P_NORMAL) {
+      var gp = 0.5 + 0.5 * Math.sin(timeNow * 0.006 + cd.id);
+      ctx.shadowColor = cd.special === P_BOMB ? PURPLE : (cd.special === P_STRIPE_H ? GOLD : TEAL);
+      ctx.shadowBlur = 8 + gp * 12;
+    } else {
+      ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2;
+    }
+    drawCandyShape(cd.type, cd.special, cd.sc);
+    ctx.restore();
+  }
+}
+
+function drawClears(dt) {
+  for (var i = clears.length - 1; i >= 0; i--) {
+    var cl = clears[i];
+    cl.t += dt;
+    var p = clamp(cl.t / cl.dur, 0, 1);
+    if (p >= 1) { clears.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = 1 - p;
+    ctx.translate(cl.x + CELL / 2, cl.y + CELL / 2);
+    ctx.shadowColor = TYPES[cl.type] || PINK; ctx.shadowBlur = 18;
+    drawCandyShape(cl.type, cl.special, 1 + p * 0.7);
+    ctx.globalAlpha = (1 - p) * 0.55;
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 10 + p * 18, 0, 6.2832); ctx.stroke();
+    ctx.restore();
+  }
+}
+function drawParticles() {
+  for (var i = particles.length - 1; i >= 0; i--) {
+    var p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += p.g; p.vx *= 0.99;
+    p.rot += p.vr; p.life -= p.decay;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = clamp(p.life, 0, 1);
+    ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.fillStyle = p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 8;
+    var s = p.size * (0.5 + p.life * 0.6);
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.restore();
+  }
+}
+function drawFloaters(dt) {
+  for (var i = floaters.length - 1; i >= 0; i--) {
+    var f = floaters[i];
+    f.y += f.vy; f.vy *= 0.98; f.life -= dt * 1.1;
+    if (f.life <= 0) { floaters.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = clamp(f.life, 0, 1);
+    ctx.font = "800 15px Segoe UI,system-ui,sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = f.color; ctx.shadowColor = f.color; ctx.shadowBlur = 10;
+    ctx.fillText(f.text, f.x, f.y);
+    ctx.restore();
+  }
+}
+function drawPopups(dt) {
+  for (var i = popups.length - 1; i >= 0; i--) {
+    var p = popups[i];
+    p.life -= dt * 0.75; p.scale = lerp(p.scale, 1, 0.14); p.y -= 12 * dt;
+    if (p.life <= 0) { popups.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = clamp(p.life * 1.3, 0, 1);
+    ctx.translate(p.x, p.y); ctx.scale(p.scale, p.scale);
+    ctx.font = "900 24px Segoe UI,system-ui,sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 16;
+    ctx.fillText(p.text, 0, 0);
+    ctx.restore();
+  }
+}
+
+/* ---------------- drawing: screens ---------------- */
+function drawMenu() {
+  ctx.textAlign = "center";
+  var i, a;
+  for (i = 0; i < 6; i++) {
+    a = timeNow * 0.0011 + i * 1.05;
+    ctx.save();
+    ctx.translate(70 + (i % 3) * 130 + Math.sin(a) * 14, 132 + Math.floor(i / 3) * 56 + Math.cos(a * 1.3) * 8);
+    ctx.globalAlpha = 0.85; ctx.shadowColor = TYPES[i % 5]; ctx.shadowBlur = 14;
+    drawCandyShape(i % 5, P_NORMAL, 1.05);
+    ctx.restore();
+  }
+  var gg = ctx.createLinearGradient(0, 250, 0, 330);
+  gg.addColorStop(0, PINK); gg.addColorStop(0.5, GOLD); gg.addColorStop(1, TEAL);
+  ctx.fillStyle = gg; ctx.font = "900 48px Segoe UI,system-ui,sans-serif";
+  ctx.fillText("CANDY", W / 2, 292); ctx.fillText("RUSH", W / 2, 340);
+
+  ctx.font = "600 12px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = MUTED;
+  ctx.fillText("SUGAR KINGDOM · MATCH 3", W / 2, 372);
+  ctx.fillStyle = TEXT; ctx.globalAlpha = 0.86;
+  ctx.fillText("Swap adjacent candies · Line up 3 or more", W / 2, 408);
+  ctx.fillText("Match 4 → Striped   ·   Match 5 / L → Bomb", W / 2, 428);
+  ctx.globalAlpha = 1;
+
+  var best = bestScore();
+  if (best > 0) {
+    ctx.font = "700 12px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = GOLD;
+    ctx.fillText("BEST  " + best, W / 2, 464);
+  }
+  var bp = 0.5 + 0.5 * Math.sin(timeNow * 0.004);
+  var bw2 = 190, bh2 = 52, bx2 = (W - bw2) / 2, by2 = 492;
+  ctx.save();
+  ctx.shadowColor = hexA(PINK, 0.5 + bp * 0.35); ctx.shadowBlur = 18 + bp * 14;
+  var bgr = ctx.createLinearGradient(bx2, by2, bx2 + bw2, by2 + bh2);
+  bgr.addColorStop(0, PINK); bgr.addColorStop(0.55, PURPLE); bgr.addColorStop(1, TEAL);
+  ctx.fillStyle = bgr; rrect(bx2, by2, bw2, bh2, 14); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = "#0a0a14"; ctx.font = "900 19px Segoe UI,system-ui,sans-serif";
+  ctx.fillText("PLAY", W / 2, by2 + 34);
+  ctx.font = "600 11px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = MUTED;
+  ctx.fillText("TAP TO START", W / 2, 574);
+}
+
+function drawOver() {
+  ctx.fillStyle = "rgba(5,5,12,.78)";
+  ctx.fillRect(0, 0, W, H);
+  var pw = 300, ph = 250, px = (W - pw) / 2, py = 176;
+  ctx.save();
+  ctx.shadowColor = "rgba(255,107,157,.35)"; ctx.shadowBlur = 30;
+  var pg = ctx.createLinearGradient(px, py, px + pw, py + ph);
+  pg.addColorStop(0, "rgba(30,16,44,.98)"); pg.addColorStop(1, "rgba(10,12,26,.98)");
+  ctx.fillStyle = pg; rrect(px, py, pw, ph, 18); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = hexA(PINK, 0.45); ctx.lineWidth = 1.2;
+  rrect(px, py, pw, ph, 18); ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.font = "900 28px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = PINK;
+  ctx.shadowColor = PINK; ctx.shadowBlur = 16;
+  ctx.fillText("OUT OF MOVES", W / 2, py + 48);
+  ctx.shadowBlur = 0;
+  ctx.font = "700 10px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = MUTED;
+  ctx.fillText("FINAL SCORE", W / 2, py + 74);
+  ctx.font = "900 42px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = GOLD;
+  ctx.shadowColor = GOLD; ctx.shadowBlur = 14;
+  ctx.fillText(String(score), W / 2, py + 116);
+  ctx.shadowBlur = 0;
+
+  ctx.font = "700 12px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = TEXT;
+  ctx.fillText("Level " + level + "  ·  Best combo x" + Math.max(1, maxCombo), W / 2, py + 142);
+  ctx.fillStyle = GOLD;
+  ctx.fillText("BEST  " + bestScore(), W / 2, py + 164);
+  ctx.font = "600 11px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = MUTED;
+  ctx.fillText("Duration " + runDuration + "s", W / 2, py + 184);
+
+  var bw2 = 200, bh2 = 44, bx2 = (W - bw2) / 2, by2 = 370;
+  var pulse = 0.5 + 0.5 * Math.sin(timeNow * 0.005);
+  ctx.save();
+  ctx.shadowColor = hexA(TEAL, 0.5 + pulse * 0.3); ctx.shadowBlur = 16;
+  var bg2 = ctx.createLinearGradient(bx2, by2, bx2 + bw2, by2 + bh2);
+  bg2.addColorStop(0, TEAL); bg2.addColorStop(1, GREEN);
+  ctx.fillStyle = bg2; rrect(bx2, by2, bw2, bh2, 13); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = "#06110f"; ctx.font = "900 17px Segoe UI,system-ui,sans-serif";
+  ctx.fillText("PLAY AGAIN", W / 2, by2 + 29);
+  ctx.font = "600 11px Segoe UI,system-ui,sans-serif"; ctx.fillStyle = MUTED;
+  ctx.fillText("Tap again · or press Enter", W / 2, 440);
+}
+
+function drawFooter() {
+  ctx.textAlign = "center";
+  ctx.font = "600 10px Segoe UI,system-ui,sans-serif";
+  ctx.fillStyle = "rgba(139,147,181,.65)";
+  ctx.fillText("Combo x" + Math.max(1, combo) + "   ·   Best x" + Math.max(1, maxCombo), W / 2, BY + BH + 34);
+  ctx.fillStyle = "rgba(139,147,181,.4)";
+  ctx.fillText("click or drag to swap", W / 2, BY + BH + 52);
+}
+
+function drawFooter() {
+  ctx.textAlign = "center";
+  ctx.font = "600 10px Segoe UI,system-ui,sans-serif";
+  ctx.fillStyle = "rgba(139,147,181,.65)";
+  ctx.fillText("Combo x" + Math.max(1, combo) + "   ·   Best x" + Math.max(1, maxCombo), W / 2, BY + BH + 34);
+  ctx.fillStyle = "rgba(139,147,181,.4)";
+  ctx.fillText("click or drag to swap", W / 2, BY + BH + 52);
+}
+
+/* ---------------- main loop ---------------- */
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (!last) last = ts;
+  var dt = (ts - last) / 1000;
+  last = ts;
+  if (dt > 0.05) dt = 0.05;
+  if (dt < 0) dt = 0;
+  timeNow += dt * 1000;
+
+  for (var ti = tweens.length - 1; ti >= 0; ti--) {
+    var tw = tweens[ti];
+    tw.t += dt;
+    var tp = clamp(tw.t / tw.dur, 0, 1);
+    tw.cd.oy = tw.from * (1 - easeInOut(tp));
+    if (tp >= 1) { tw.cd.oy = 0; tweens.splice(ti, 1); }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  var shx = 0, shy = 0;
+  if (shake > 0) {
+    shake = Math.max(0, shake - dt * 2.2);
+    shx = rndF(-shakeMag * shake, shakeMag * shake);
+    shy = rndF(-shakeMag * shake, shakeMag * shake);
+  }
+  drawBackground();
+  ctx.save();
+  ctx.translate(shx, shy);
+  if (state === STATE.MENU) {
+    drawMenu();
+  } else {
+    drawHUD(); drawBoard(); drawCandies(); drawClears(dt);
+    drawParticles(); drawFloaters(dt); drawPopups(dt);
+    if (state === STATE.PLAY) drawFooter();
+    if (state === STATE.OVER) drawOver();
+  }
+  ctx.restore();
+}
+
+requestAnimationFrame(frame);
+</script>
+<script src="config.js"></script><script src="cloud.js"></script><script src="hive.js"></script>
+</body>
+</html>

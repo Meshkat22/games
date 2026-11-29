@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inbox — Meshkat's Gaming World</title>
+<style>
+  :root { --teal:#4ecdc4; --pink:#ff6b9d; --gold:#ffd93d; --muted:#8b93b5; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { min-height:100%; background:#07070f; color:#e9ecf8;
+    font-family:'Segoe UI',system-ui,sans-serif; }
+  .wrap { max-width:900px; margin:0 auto; padding:26px 18px 70px; }
+  .chip { position:fixed; top:14px; left:14px; padding:8px 13px; border-radius:10px;
+    background:rgba(8,8,18,.75); border:1px solid rgba(255,255,255,.16); color:#fff;
+    font-size:13px; font-weight:700; text-decoration:none; }
+  h1 { font-size:26px; font-weight:900; letter-spacing:-.8px; margin-bottom:6px; }
+  .sub { color:var(--muted); font-size:12.5px; margin-bottom:20px; }
+  .card { background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.1);
+    border-radius:16px; padding:18px; margin-bottom:14px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .badge { font-size:9.5px; font-weight:900; letter-spacing:.8px; padding:3px 8px; border-radius:6px;
+    text-transform:uppercase; }
+  .b-service { background:rgba(78,205,196,.2); color:#8ff0e6; }
+  .b-feedback { background:rgba(255,217,61,.18); color:#ffe38a; }
+  .b-new { background:rgba(255,107,157,.2); color:#ffb3cb; }
+  .who { font-weight:800; font-size:13.5px; }
+  .when { color:#6f7899; font-size:11px; margin-left:auto; }
+  .body { font-size:13px; line-height:1.65; color:#d6dbf0; white-space:pre-wrap; }
+  .meta { color:#6f7899; font-size:11.5px; margin-top:8px; }
+  .replyBox { display:flex; gap:8px; margin-top:12px; }
+  input, textarea { width:100%; padding:10px 12px; border-radius:9px; background:rgba(0,0,0,.35);
+    border:1px solid rgba(255,255,255,.16); color:#fff; font:13px 'Segoe UI',sans-serif; outline:none; }
+  input:focus, textarea:focus { border-color:var(--teal); }
+  button { padding:10px 16px; border:none; border-radius:9px; cursor:pointer;
+    font:800 12.5px 'Segoe UI',sans-serif; background:linear-gradient(115deg,#4ecdc4,#7dd3fc);
+    color:#04171a; white-space:nowrap; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .tabs { display:flex; gap:7px; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.14);
+    background:transparent; color:var(--muted); font:700 12px 'Segoe UI',sans-serif; cursor:pointer; }
+  .tab.on { border-color:var(--teal); color:var(--teal); background:rgba(78,205,196,.1); }
+  .empty { text-align:center; color:#6f7899; font-size:13px; padding:40px 10px; }
+  .err { color:#ff9db0; font-size:13px; line-height:1.6; }
+  .replied { border-left:3px solid var(--teal); padding-left:11px; margin-top:10px; color:#a9e8df;
+    font-size:12.5px; line-height:1.6; }
+</style>
+</head>
+<body>
+<a class="chip" href="index.html">← Hive</a>
+<div class="wrap">
+  <h1>Inbox</h1>
+  <div class="sub">Customer service and feedback from players. Visible only to the owner account.</div>
+  <div class="tabs">
+    <button class="tab on" data-f="all">All</button>
+    <button class="tab" data-f="service">Service</button>
+    <button class="tab" data-f="feedback">Feedback</button>
+    <button class="tab" data-f="new">Unread</button>
+  </div>
+  <div id="list"></div>
+</div>
+
+<script>window.MESH_NOTIFY = true;</script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script>
+(function () {
+  var C = window.MESH_CLOUD;
+  var list = document.getElementById('list');
+  var items = [];
+  var filter = 'all';
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function when(ts) {
+    var d = new Date(ts);
+    return d.toLocaleDateString() + ' ' + String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function render() {
+    var rows = items.filter(function (m) {
+      if (filter === 'all') return true;
+      if (filter === 'new') return m.status === 'new';
+      return m.kind === filter;
+    });
+    if (!rows.length) {
+      list.innerHTML = '<div class="card"><div class="empty">Nothing here yet.</div></div>';
+      return;
+    }
+    list.innerHTML = rows.map(function (m) {
+      var stars = m.rating ? ' · ' + '★'.repeat(m.rating) : '';
+      return '<div class="card">' +
+        '<div class="row">' +
+          '<span class="badge ' + (m.kind === 'service' ? 'b-service' : 'b-feedback') + '">' + m.kind + '</span>' +
+          (m.status === 'new' ? '<span class="badge b-new">new</span>' : '') +
+          '<span class="who">' + esc(m.name) + '</span>' +
+          '<span class="when">' + when(m.created_at) + '</span>' +
+        '</div>' +
+        '<div class="body">' + esc(m.body) + '</div>' +
+        '<div class="meta">' + (m.game ? 'Game: ' + esc(m.game) + stars : '') +
+          (m.contact ? ' · reply to: ' + esc(m.contact) : ' · no contact given') + '</div>' +
+        (m.reply ? '<div class="replied"><b>Your reply:</b> ' + esc(m.reply) + '</div>' : '') +
+        '<div class="replyBox">' +
+          '<input type="text" maxlength="1000" placeholder="Write a reply (stored with the message)…" data-in="' + m.id + '">' +
+          '<button data-rep="' + m.id + '">Reply</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    list.querySelectorAll('[data-rep]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.dataset.rep;
+        var input = list.querySelector('[data-in="' + id + '"]');
+        var text = (input.value || '').trim();
+        if (!text) return;
+        b.disabled = true;
+        C.replySupport(id, text.slice(0, 1000), 'replied').then(function () {
+          load();
+        }).catch(function (e) {
+          alert(e.message);
+          b.disabled = false;
+        });
+      };
+    });
+  }
+
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.onclick = function () {
+      document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('on'); });
+      t.classList.add('on');
+      filter = t.dataset.f;
+      render();
+    };
+  });
+
+  function load() {
+    list.innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
+    C.listSupport(200).then(function (rows) {
+      items = rows || [];
+      render();
+    }).catch(function (e) {
+      list.innerHTML = '<div class="card"><div class="err">' +
+        esc(e.message) + '<br><br>This inbox is private to the site owner. ' +
+        'Sign in at <a href="account.html" style="color:#4ecdc4">Account</a> with the owner email.' +
+        '</div></div>';
+    });
+  }
+
+  if (!C || !C.ready) {
+    list.innerHTML = '<div class="card"><div class="err">Database not configured (config.js).</div></div>';
+    return;
+  }
+  if (!C.isLoggedIn()) {
+    list.innerHTML = '<div class="card"><div class="err">Sign in to view the inbox. ' +
+      '<a href="account.html" style="color:#4ecdc4">Open account →</a></div></div>';
+    return;
+  }
+  load();
+})();
+</script>
+</body>
+</html>

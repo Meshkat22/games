@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Backend health — Meshkat's Gaming World</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100vh; background: #07070f; color: #e9ecf8;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .card {
+    width: 100%; max-width: 560px; background: rgba(255,255,255,.045);
+    border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 26px;
+  }
+  h1 { font-size: 19px; margin-bottom: 6px; letter-spacing: -.3px; }
+  .sub { color: #8b93b5; font-size: 12.5px; margin-bottom: 20px; }
+  .row {
+    display: flex; align-items: flex-start; gap: 12px; padding: 13px 0;
+    border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px;
+  }
+  .row:last-of-type { border-bottom: none; }
+  .k { color: #8b93b5; min-width: 150px; }
+  .v { font-weight: 700; flex: 1; word-break: break-word; }
+  .ok { color: #7dffd0; }
+  .bad { color: #ff7a8a; }
+  .warn { color: #ffd93d; }
+  .steps {
+    margin-top: 18px; padding: 15px; border-radius: 12px;
+    background: rgba(255,217,61,.07); border: 1px solid rgba(255,217,61,.25);
+    font-size: 12.5px; line-height: 1.7; color: #e7dfc0;
+  }
+  .steps b { color: #ffd93d; }
+  code {
+    background: rgba(0,0,0,.4); padding: 1px 6px; border-radius: 5px;
+    font-family: monospace; font-size: 12px; color: #9fe8ff;
+  }
+  a { color: #4ecdc4; }
+  .spinner { color: #8b93b5; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Backend health check</h1>
+  <div class="sub">Verifies config.js, network reachability, API key and database tables.</div>
+  <div class="row"><span class="k">Config loaded</span><span class="v" id="r-config">checking…</span></div>
+  <div class="row"><span class="k">Project URL</span><span class="v" id="r-url">checking…</span></div>
+  <div class="row"><span class="k">API key</span><span class="v" id="r-key">checking…</span></div>
+  <div class="row"><span class="k">Database tables</span><span class="v" id="r-db">checking…</span></div>
+  <div class="row"><span class="k">Detail</span><span class="v" id="r-detail" style="font-weight:500;color:#8b93b5">—</span></div>
+  <div id="advice"></div>
+  <div id="selfWrap" style="display:none;margin-top:16px">
+    <button id="btnSelf" style="padding:11px 18px;border:none;border-radius:10px;cursor:pointer;
+      background:linear-gradient(115deg,#4ecdc4,#7dd3fc);color:#04171a;font:800 13px 'Segoe UI',sans-serif">
+      Run signed-in table test
+    </button>
+    <div id="selfRes" style="margin-top:12px;font-size:12.5px;line-height:1.9"></div>
+  </div>
+  <p style="margin-top:18px;font-size:12px"><a href="account.html">→ Go to Account &amp; Friends</a> · <a href="index.html">← Back to Hive</a></p>
+</div>
+
+<script src="config.js"></script>
+<script>window.MESH_NOTIFY = true;</script>
+<script src="cloud.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var C = window.MESH_CLOUD;
+  var cfg = window.MESH_SUPABASE || {};
+
+  if (typeof C === 'undefined') {
+    $('r-config').innerHTML = '<span class="bad">cloud.js failed to load</span>';
+    return;
+  }
+
+  $('r-config').innerHTML = C.ready
+    ? '<span class="ok">OK</span>'
+    : '<span class="bad">Missing url or anonKey</span>';
+
+  $('r-url').innerHTML = cfg.url
+    ? '<span class="ok">' + cfg.url + '</span>'
+    : '<span class="bad">empty</span>';
+
+  var k = cfg.anonKey || '';
+  $('r-key').innerHTML = k
+    ? '<span class="ok">' + k.slice(0, 18) + '…' + k.slice(-6) + '</span>'
+    : '<span class="bad">empty</span>';
+
+  if (!C.ready) {
+    $('r-db').innerHTML = '<span class="bad">not checked</span>';
+    $('advice').innerHTML = '<div class="steps"><b>Next:</b> fill <code>config.js</code> with your Project URL and anon key, then reload.</div>';
+    return;
+  }
+
+  // Signed-in per-table diagnostic
+  if (C.isLoggedIn && C.isLoggedIn()) {
+    document.getElementById('selfWrap').style.display = 'block';
+    document.getElementById('btnSelf').onclick = function () {
+      var btn = this;
+      var out = document.getElementById('selfRes');
+      btn.disabled = true; btn.textContent = 'Testing…';
+      out.innerHTML = '';
+      C.selfTest().then(function (res) {
+        btn.disabled = false; btn.textContent = 'Run signed-in table test';
+        if (res.reason === 'signed_out') {
+          out.innerHTML = '<span class="warn">Not signed in — sign in on Account &amp; Friends first.</span>';
+          return;
+        }
+        var html = '';
+        res.rows.forEach(function (r) {
+          html += '<div>' + (r.ok ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>')
+            + ' <code>' + r.table + '</code>'
+            + (r.ok ? '' : ' <span style="color:#ffb3bd">' + r.message + '</span>') + '</div>';
+        });
+        html += '<div style="margin-top:10px" class="' + (res.ok ? 'ok' : 'bad') + '">'
+          + (res.ok ? 'All tables readable by your account.' : 'Some tables are blocked — run the grants SQL shown above.')
+          + '</div>';
+        out.innerHTML = html;
+      });
+    };
+  }
+
+  C.probe().then(function (res) {
+    if (res.ok) {
+      var denied = res.reason === 'schema_denied';
+      $('r-db').innerHTML = denied
+        ? '<span class="ok">OK — tables installed</span>'
+        : '<span class="ok">OK — schema installed</span>';
+      $('r-detail').textContent = 'HTTP ' + res.status +
+        (denied ? ' · anonymous read blocked as designed' : ' · profiles table reachable');
+      $('advice').innerHTML = '<div class="steps" style="background:rgba(125,255,208,.07);border-color:rgba(125,255,208,.25);color:#cfeee2">'
+        + '<b>All good.</b> Sign-in, friends and chat should work. Open Account &amp; Friends and create a test account.'
+        + (denied ? ' If sign-in fails with "permission denied", re-run <code>supabase-schema.sql</code> — it now includes the table grants.' : '')
+        + '</div>';
+    } else if (res.reason === 'schema_missing') {
+      $('r-db').innerHTML = '<span class="bad">Tables not found</span>';
+      $('r-detail').textContent = res.message || '';
+      $('advice').innerHTML = '<div class="steps"><b>Fix:</b> open your Supabase project → <b>SQL Editor</b> → New query → paste everything from <code>supabase-schema.sql</code> → <b>Run</b>. Then reload this page.</div>';
+    } else if (res.reason === 'auth_error') {
+      $('r-db').innerHTML = '<span class="bad">Key rejected</span>';
+      $('r-detail').textContent = res.message || '';
+      $('advice').innerHTML = '<div class="steps"><b>Fix:</b> copy the <b>anon / publishable</b> key again from Project Settings → API. Do not use the service_role key.</div>';
+    } else {
+      $('r-db').innerHTML = '<span class="warn">Network problem</span>';
+      $('r-detail').textContent = res.message || '';
+      $('advice').innerHTML = '<div class="steps"><b>Check:</b> the project URL, that the project is not paused (free projects pause after a week of inactivity), and any browser extension blocking requests.</div>';
+    }
+  });
+})();
+</script>
+</body>
+</html>
