@@ -601,9 +601,13 @@ create table if not exists private.app_owner (
 );
 revoke all on private.app_owner from public, anon, authenticated;
 
+-- >>> REPLACE 'owner@example.com' (twice, below and inside is_owner) WITH THE
+-- >>> E-MAIL YOU SIGN UP WITH BEFORE RUNNING THIS FILE.
+-- This repository is public, so the real owner address is deliberately kept
+-- out of it. Without this step the owner inbox will be locked to nobody.
 insert into private.app_owner (singleton, owner_uid)
 select true, u.id from auth.users u
- where lower(u.email) = '3202158783@qq.com'
+ where lower(u.email) = 'owner@example.com'
  limit 1
 on conflict (singleton) do update set owner_uid = excluded.owner_uid;
 
@@ -611,7 +615,7 @@ create or replace function public.is_owner()
 returns boolean language sql stable security definer set search_path = private, public as $$
   select exists (select 1 from private.app_owner o where o.owner_uid = auth.uid())
       or (not exists (select 1 from private.app_owner)
-          and lower(coalesce(auth.jwt() ->> 'email', '')) = '3202158783@qq.com');
+          and lower(coalesce(auth.jwt() ->> 'email', '')) = 'owner@example.com');
 $$;
 revoke all on function public.is_owner() from public, anon;
 grant execute on function public.is_owner() to authenticated;

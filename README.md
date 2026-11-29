@@ -133,4 +133,7 @@ and leaderboards are common to both.
 
 - `health.html` is a maintainer diagnostics page. It is intentionally not linked from the UI.
 - `supabase-schema.sql` contains no secrets: the publishable key is public by design and RLS is
-  what protects the data.
+  what protects the data. It is published as a template — replace the `owner@example.com`
+  placeholders with the address you sign up with before running it.
+- Anonymous requests are rejected on every table (verified against the live project); clients
+  only reach data through row-level security and the security-definer functions.
